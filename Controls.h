@@ -28,8 +28,9 @@ struct Orbit {
         desiredYaw -= dx;
         desiredPitch = clamp(desiredPitch + dy, .045f, 1.553f);
     }
+    float farLimit = 59, rangeX = 11, rangeZ = 6, rangeY = 10;
     void zoom(float delta) {
-        desiredDistance = clamp(desiredDistance * expf(-delta), 3.5f, 59.f);
+        desiredDistance = clamp(desiredDistance * expf(-delta), 3.5f, farLimit);
     }
     void pan(float dx, float dy) {
         if (follow) target = aim;
@@ -37,17 +38,18 @@ struct Orbit {
         V right(cosf(yaw), 0, -sinf(yaw));
         V up(-sinf(yaw) * sinf(elevation), cosf(elevation), -cosf(yaw) * sinf(elevation));
         target += (up * dy - right * dx) * (.000513f * distance);
-        target.x = clamp(target.x, -11.f, 11.f);
-        target.y = clamp(target.y, .48f, 10.f);
-        target.z = clamp(target.z, -6.f, 6.f);
+        target.x = clamp(target.x, -rangeX, rangeX);
+        target.y = clamp(target.y, .48f, rangeY);
+        target.z = clamp(target.z, -rangeZ, rangeZ);
     }
-    void tick(float dt, const Run &r, float speed) {
+    void tick(float dt, const Run &r, float speed, const V *focus = nullptr) {
         if (follow) {
             target = r.marble;
             if (r.phase == Phase::Chain) {
                 target = firstTile + V((r.lastTile + 1) * pitch, .65f);
             }
             if (r.bellAge >= 0) target = bellCenter + V(-.26, 1.63);
+            if (focus) target = *focus;
         }
         // At high magnification or double speed, too much tracking lag
         // would let the marble leave the frame at the bottom of the loop.
@@ -83,7 +85,7 @@ struct Controls : Application {
     Foley sound;
     bool paused = false, muted = false, hide = false;
     int drag = -1, rate = 0;
-    float mouseX = -1, mouseY = -1, rollDelay = 0, fraction = 0, hoverTime = 0;
+    float mouseX = -1, mouseY = -1, fraction = 0, hoverTime = 0;
     static constexpr float rates[] = {1, .5f, .25f, 2};
     static constexpr const char *labels[] = {"1×", "½×", "¼×", "2×"};
 
@@ -93,26 +95,36 @@ struct Controls : Application {
                 if (b.contains(mouseX, mouseY)) return b.action;
         return None;
     }
+    virtual void prepare(bool drop) {
+        run = {};
+        if (drop) run.drop(sound);
+    }
+    virtual void simulate(float dt) { run.step(dt, course, sound); }
+    virtual const V *trackingPoint() const { return nullptr; }
+    virtual const char *status() const { return phaseName(run.phase); }
+    virtual void home() { orbit.home(); }
     void click(Action a) {
         switch (a) {
         case Drop:
             if (run.running()) paused = !paused;
             else {
-                run.drop(sound);
+                prepare(true);
                 paused = false;
-                fraction = rollDelay = 0;
-                if (orbit.follow) orbit.aim = gate;
+                fraction = 0;
+                if (orbit.follow) orbit.aim = run.marble;
             }
+            if (paused) sound.roll(0);
             resetClock();
             break;
         case Reset:
-            run = {};
+            sound.roll(0);
+            prepare(false);
             paused = false;
             resetClock();
             break;
         case Speed: rate = (rate + 1) % 4; break;
-        case Home: orbit.home(); break;
-        case Follow: orbit.toggle(); break;
+        case Home: home(); break;
+        case Follow: if (orbit.follow) home(); else orbit.toggle(); break;
         case Sound:
             muted = !muted;
             sound.mute(muted);
@@ -157,7 +169,10 @@ struct Controls : Application {
         return hover() != None;
     }
     void scroll(float dy) override { orbit.zoom(clamp(dy * .010f, -.235f, .235f)); }
-    void focus(bool) override { drag = -1; }
+    void focus(bool active) override {
+        drag = -1;
+        if (!active) sound.roll(0);
+    }
     void tick(float dt) override {
         hoverTime += dt;
         auto move = movementKeys();
@@ -167,16 +182,12 @@ struct Controls : Application {
             // Fixed-size mechanical steps at every playback speed.
             fraction += rates[rate];
             while (fraction >= 1) {
-                run.step(dt, course, sound);
+                simulate(dt);
                 fraction -= 1;
             }
-            rollDelay -= dt;
-            if (run.rolling() && rollDelay <= 0) {
-                sound.play(Roll);
-                rollDelay = .2f;
-            }
         }
-        orbit.tick(dt, run, rates[rate]);
+        sound.roll(!paused && run.rolling() ? run.speed * rates[rate] : 0.f);
+        orbit.tick(dt, run, rates[rate], trackingPoint());
     }
 };
 } // namespace Bellworks

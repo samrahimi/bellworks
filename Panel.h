@@ -148,7 +148,7 @@ inline void paint(CGContextRef ctx, const Controls &app) {
     text(@"Drag to orbit", 77, 837, 19, pale, NSFontWeightMedium, 0);
     symbol(@"magnifyingglass", 235, 837, 18, pale);
     text(@"Scroll to zoom", 255, 837, 19, pale, NSFontWeightMedium, 0);
-    NSString *status = app.paused ? @"Paused" : @(phaseName(app.run.phase));
+    NSString *status = app.paused ? @"Paused" : @(app.status());
     float elapsed = max(0.f, app.run.time - max(0.f, app.run.bellAge));
     NSString *time = [NSString stringWithFormat:@"%05.2f s", elapsed];
     text(time, 1556, 837, 19, pale, NSFontWeightMedium, 1, true);

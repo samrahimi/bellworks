@@ -92,7 +92,28 @@ static int fullRun(int rate) {
     return steps;
 }
 
+static void rollingSound() {
+    auto roll = std::make_shared<foley::Rolling>();
+    auto bank = foley::makeBank(roll);
+    auto level = [&](float speed) {
+        roll->speed.store(speed);
+        float pcm[512], energy = 0;
+        for (int i = 0; i < 60; ++i) {
+            bank->render(pcm, 512);
+            for (float sample : pcm) {
+                assert(std::isfinite(sample) && fabsf(sample) < .15f);
+                if (i >= 10) energy += sample * sample;
+            }
+        }
+        return energy;
+    };
+    assert(level(0) == 0);
+    float slow = level(2), quick = level(8);
+    assert(slow > 0 && quick > 2 * slow && level(0) == 0);
+}
+
 int main() {
+    rollingSound();
     checkControls();
     int steps = fullRun(0);
     assert(fullRun(1) == steps * 2);

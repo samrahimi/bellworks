@@ -2,5 +2,13 @@
 set -euo pipefail
 cd "${0:A:h}"
 mkdir -p .build
-../../StageKit/compile -Wall -Wextra check.cpp -o .build/test
-exec .build/test
+check_bellworks() {
+    local name="$1"
+    shift
+    ../../StageKit/compile -Wall -Wextra -Werror "$@" -o ".build/$name"
+    ".build/$name"
+}
+check_bellworks test check.cpp
+check_bellworks play_check workshop/play_check.cpp
+check_bellworks files_check --mesh workshop/Import.mm workshop/Project.mm workshop/files_check.cpp
+check_bellworks editor_check --mesh workshop/Import.mm workshop/editor_check.cpp
