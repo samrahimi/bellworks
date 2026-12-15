@@ -1,21 +1,31 @@
 # Bellworks
 
-Build tabletop marble runs, drop a marble and orbit the machine in real time. Bellworks uses StageKit and Metal on macOS.
+Build a tabletop marble run on your Mac. Snap rails together, send a marble flying across a gap, then follow it through a loop and into a row of dominoes. Pause mid-jump, orbit the machine in 3D or scrub back through the run.
 
-[Make a custom part](CUSTOM_PARTS.md) · [Watch the 27-second Classic run](https://samrahimi.github.io/godivas-hymn-metal/#bellworks) · [StageKit examples](../README.md)
+[Build and play](#play) · [Make a custom part](CUSTOM_PARTS.md) · [Classic walkthrough](docs/CLASSIC.md) · [Developer guide](AGENTS.md)
 
 ![Workshop showing a selected group, the parts library and a connected run with an imported bridge](Workshop.jpg)
 
 ## Play
 
-On a Metal-capable Mac with Xcode Command Line Tools, run these commands from the repository root. The build script enables StageKit’s [mesh module](../../StageKit/modules/mesh/README.md) and creates **Bellworks.app** in this folder. It needs no Jolt or FFmpeg installation.
+Use a Metal-capable Mac with a current version of macOS. If you need Apple's Command Line Tools, run `xcode-select --install` in Terminal and finish the installer first. You need internet access for the first build. A GitHub account, Homebrew and the full Xcode app are optional.
 
 ```sh
-./examples/marble-run/build
-open ./examples/marble-run/Bellworks.app
+git clone https://github.com/samrahimi/bellworks.git
+cd bellworks
+./build
+open ./Bellworks.app
 ```
 
 The workshop opens with an editable example the first time. Click **Test run** to release the marble. Press **F** to follow it, **Space** to pause or resume, and **B** to go back to building. Select **Classic** for the original hand-built machine.
+
+You can move **Bellworks.app** to Applications and play offline. It includes the example run, custom part guide, bridge mesh and texture. If you used the earlier StageKit example, this build reopens the same draft and custom parts. **Save** a named copy before choosing **New** or loading an example.
+
+### How the build works
+
+`./build` and `./test` download only the [StageKit library](https://github.com/samrahimi/godivas-hymn-metal/tree/main/StageKit) from GitHub. They use a tested commit pinned in [scripts/stagekit](scripts/stagekit) and cache it under `.build/stagekit/`. The build enables the [mesh module](https://github.com/samrahimi/godivas-hymn-metal/tree/main/StageKit/modules/mesh), embeds the shaders and signs the app locally. You can build without installing Jolt or FFmpeg.
+
+To update an existing checkout, quit Bellworks, run `git pull --ff-only`, then run `./build` again. If the StageKit revision changes, the build fetches it automatically. Use `./build --fresh` to download the pinned revision again and recompile it, for example after a toolchain change. This leaves your saved runs and custom parts alone.
 
 ## Build a run
 
@@ -112,4 +122,8 @@ In Classic, [Run.h](Run.h) advances the machine at 120 steps per simulated secon
 
 [Machine.h](Machine.h) sweeps the running rails along those same curves. [Chime.h](Chime.h) builds the bell and mallet. [Foley.h](Foley.h) synthesizes the sound effects. The rolling layer excites damped rail resonances as the marble travels. It follows speed and fades out during jumps, lifts and pauses. The app needs no network connection or media files.
 
-Run `./examples/marble-run/test` from the repository root to check editing, playback, jumps, rolling sound, project round trips, decals, scripts, mesh imports and the original chain at every speed. The checks run without a display or audio device.
+## Test and develop
+
+Run `./test` from the repository root to check editing, playback, jumps, rolling sound, project round trips, decals, scripts, mesh imports and the original chain at every speed. The checks run without a display or audio device. You can run them before building the app. For a clean dependency download, use `./test --fresh`.
+
+On a Mac with Metal available, run `./.build/decal_check --render` after `./test` to check texture orientation and transparency on the GPU. See [AGENTS.md](AGENTS.md) for the source map, project format, simulation details and manual checks.

@@ -1,0 +1,42 @@
+#!/bin/zsh
+# Print the local StageKit directory for both ./build and ./test.
+set -euo pipefail
+cd "${0:A:h:h}"
+repo=https://github.com/samrahimi/godivas-hymn-metal.git
+revision=c87032cc1853831a3e749f45fea75223a1484b46
+cache="$PWD/.build/stagekit/$revision"
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --fresh ) ]]; then
+    echo 'Usage: ./build [--fresh] or ./test [--fresh]' >&2
+    exit 2
+fi
+if [[ $OSTYPE != darwin* ]] || ! xcrun --sdk macosx --find clang++ >/dev/null 2>&1; then
+    echo 'Bellworks needs macOS and Xcode Command Line Tools. On a Mac, run xcode-select --install first.' >&2
+    exit 1
+fi
+
+# Never publish a partial checkout, even if two builds start at once.
+mkdir -p "$cache"
+zmodload zsh/system
+: >> "$cache/lock"
+zsystem flock "$cache/lock"
+if [[ $# -ne 0 || ! -x "$cache/StageKit/compile" ]]; then
+    tmp=$(mktemp -d "$cache/download.XXXXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    echo "Fetching StageKit from GitHub at ${revision[1,12]}…" >&2
+    export GIT_TERMINAL_PROMPT=0
+    git init -q "$tmp"
+    git -C "$tmp" remote add origin "$repo"
+    # Fetch just the trees, then download blobs only for the library.
+    if ! git -C "$tmp" fetch -q --depth=1 --filter=blob:none --no-tags origin "$revision" ||
+       ! git -C "$tmp" sparse-checkout set --no-cone /StageKit/ ||
+       ! git -C "$tmp" checkout -q --detach "$revision" ||
+       [[ ! -x "$tmp/StageKit/compile" ]]; then
+        echo "Unable to fetch StageKit from $repo. Check your connection and retry." >&2
+        exit 1
+    fi
+    if [[ -d "$cache/StageKit" ]]; then
+        mv "$cache/StageKit" "$tmp/previous"
+    fi
+    mv "$tmp/StageKit" "$cache/StageKit"
+fi
+echo "$cache/StageKit"

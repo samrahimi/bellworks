@@ -1,11 +1,11 @@
 #!/bin/zsh
 set -euo pipefail
 cd "${0:A:h}"
-mkdir -p .build
+kit=$(./scripts/stagekit "$@")
 check_bellworks() {
     local name="$1"
     shift
-    ../../StageKit/compile -Wall -Wextra -Werror "$@" -o ".build/$name"
+    "$kit/compile" -Wall -Wextra -Werror "$@" -o ".build/$name"
     ".build/$name"
 }
 check_bellworks test check.cpp

@@ -1,0 +1,30 @@
+name: Build and test Bellworks
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the native app from a clean checkout
+        run: ./build
+      - name: Verify the app includes the sample assets and guide
+        run: |
+          resources=Bellworks.app/Contents/Resources
+          diff -r Parts "$resources/Parts"
+          diff -r Examples "$resources/Examples"
+          cmp CUSTOM_PARTS.md "$resources/CUSTOM_PARTS.md"
+          test -s "$resources/Bellworks.icns"
+      - name: Run the headless checks with the cached library
+        env:
+          GIT_ALLOW_PROTOCOL: file
+        run: ./test
