@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="enamel" x1=".4" y1="0" x2=".6" y2="1">
+      <stop stop-color="#274e63"/><stop offset=".55" stop-color="#122c41"/><stop offset="1" stop-color="#091726"/>
+    </linearGradient>
+    <linearGradient id="brass" x1=".35" y1="0" x2=".65" y2="1">
+      <stop stop-color="#fff4bb"/><stop offset=".45" stop-color="#ffb448"/>
+      <stop offset=".7" stop-color="#ffdb80"/><stop offset="1" stop-color="#f99f33"/>
+    </linearGradient>
+    <radialGradient id="marble" cx=".3" cy=".2" r=".88">
+      <stop stop-color="#ffa772"/><stop offset=".47" stop-color="#ff4a29"/><stop offset=".88" stop-color="#cf1e12"/><stop offset="1" stop-color="#ff5a26"/>
+    </radialGradient>
+    <path id="rail" d="M194 722 C364 722 512 752 665 599 C930 334 697 101 476 305 C272 492 374 747 827 747"/>
+  </defs>
+  <rect x="101" y="111" width="822" height="822" rx="189" fill="#050a12" opacity=".34"/>
+  <rect x="101" y="101" width="822" height="822" rx="189" fill="url(#enamel)"/>
+  <rect x="109" y="109" width="806" height="806" rx="183" stroke="#6692a7" stroke-width="4" opacity=".35" fill="none"/>
+  <g fill="none" stroke-linecap="round">
+    <use href="#rail" stroke="#081626" stroke-width="77" transform="translate(0 18)"/>
+    <use href="#rail" stroke="#b56925" stroke-width="75" transform="translate(0 7)"/>
+    <use href="#rail" stroke="url(#brass)" stroke-width="69"/>
+  </g>
+  <circle cx="285" cy="530" r="95" fill="#081626"/>
+  <circle cx="285" cy="519" r="95" fill="url(#marble)"/>
+  <ellipse cx="248" cy="479" rx="28" ry="17" transform="rotate(-41 248 479)" fill="#fffce5"/>
+</svg>

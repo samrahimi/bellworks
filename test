@@ -1,0 +1,6 @@
+#!/bin/zsh
+set -euo pipefail
+cd "${0:A:h}"
+mkdir -p .build
+../../StageKit/compile -Wall -Wextra check.cpp -o .build/test
+exec .build/test
