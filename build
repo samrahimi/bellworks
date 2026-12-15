@@ -10,8 +10,8 @@ dst="$app/Contents"
 icon="$tmp/Bellworks.iconset"
 mkdir -p "$dst/MacOS" "$dst/Resources" "$icon"
 cp Info.plist "$dst/"
-cp -R Parts CUSTOM_PARTS.md "$dst/Resources/"
-../../StageKit/compile --mesh App.mm workshop/Import.mm workshop/Project.mm -framework UniformTypeIdentifiers -o "$dst/MacOS/Bellworks"
+cp -R Parts Examples CUSTOM_PARTS.md "$dst/Resources/"
+../../StageKit/compile --mesh App.mm workshop/Import.mm workshop/Project.mm workshop/Decal.mm workshop/Wizard.mm -framework UniformTypeIdentifiers -o "$dst/MacOS/Bellworks"
 sips -s format png Bellworks.svg --out "$tmp/icon.png" >/dev/null
 for n in 16 32 128 256 512; do
     sips -z "$n" "$n" "$tmp/icon.png" --out "$icon/icon_${n}x${n}.png" >/dev/null

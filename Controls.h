@@ -100,6 +100,7 @@ struct Controls : Application {
         if (drop) run.drop(sound);
     }
     virtual void simulate(float dt) { run.step(dt, course, sound); }
+    virtual float rollingSpeed() const { return run.rolling() ? run.speed : 0; }
     virtual const V *trackingPoint() const { return nullptr; }
     virtual const char *status() const { return phaseName(run.phase); }
     virtual void home() { orbit.home(); }
@@ -186,7 +187,7 @@ struct Controls : Application {
                 fraction -= 1;
             }
         }
-        sound.roll(!paused && run.rolling() ? run.speed * rates[rate] : 0.f);
+        sound.roll(paused ? 0.f : rollingSpeed() * rates[rate]);
         orbit.tick(dt, run, rates[rate], trackingPoint());
     }
 };

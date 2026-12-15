@@ -391,7 +391,7 @@ inline void finish(const Run &r) {
     pop();
 }
 
-inline void marble(const Run &run) {
+inline void marble(const Run &run, unsigned color = 0xff261b) {
     push();
     move(run.marble);
     auto m = simd_matrix3x3(run.orientation);
@@ -400,7 +400,7 @@ inline void marble(const Run &run) {
     cur.z = V(m.columns[2]).f();
     ry(.42f);
     rx(.47f);
-    ball({}, radius, M(0xff261b, .31, .14, .63));
+    ball({}, radius, M(color, .31, .14, .63));
     ring({}, radius - .008f, .018, ivory);
     for (float z : {-.052f, .052f})
         ring({0, 0, z}, radius - .008f, .008, lamp);

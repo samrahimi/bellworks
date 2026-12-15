@@ -1,6 +1,8 @@
 #pragma once
 #include "Display.h"
-#include "Play.h"
+#include "Playback.h"
+#include "Diagnostics.h"
+#include "Groups.h"
 
 namespace Bellworks::Workshop {
 enum class Tool {
@@ -32,7 +34,23 @@ enum class Tool {
     Delete,
     Cancel,
     Help,
-    Swap
+    Swap,
+    Decal,
+    RemoveDecal,
+    Parameter,
+    Checkpoint,
+    Check,
+    Finding,
+    Setup,
+    Count,
+    Interval,
+    Group,
+    Seek,
+    Replay,
+    Import,
+    SetValue,
+    Starter,
+    JumpDemo
 };
 struct Target {
     Tool tool;
@@ -42,9 +60,15 @@ struct Target {
 };
 enum class Mode { Build, Test, Classic };
 
-struct Editor : Controls {
+struct Editor : Controls, Playback {
     Layout layout;
-    Play play;
+    bool setup = false, seeking = false, examples = false;
+    vector<Finding> findings;
+    int finding = 0;
+    SectionCopy clipboard;
+    int selectedGroup() const { return layout.selectedGroup(); }
+    virtual bool extendingSelection() const { return false; }
+    virtual void typeValue(const Param &) {}
     Display::Gallery gallery;
     Mode mode = Mode::Build;
     Orbit buildCamera;
@@ -57,8 +81,9 @@ struct Editor : Controls {
     // until mouse-up, so every completed edit is a single undo step.
     struct Placement {
         bool active = false, floating = false, moved = false, snapped = false;
-        int source = -1, freeDir = 0;
+        int source = -1, clicked = -1, freeDir = 0;
         Piece piece{};
+        SectionCopy section;
         V grab;
         float x = 0, y = 0, level = 0;
     } place;
@@ -86,27 +111,48 @@ struct Editor : Controls {
     }
     void prepare(bool drop) override {
         if (mode == Mode::Classic) return Controls::prepare(drop);
-        if (drop)
-            play.drop(layout.plan, layout.lib, sound);
-        else
-            play.reset(layout.plan, layout.lib);
-        run = play.run;
+        if (mode == Mode::Build) gallery.sync(layout.plan);
+        resetRun(layout.plan, layout.lib, sound, drop);
+        run = displayRun(layout.plan);
+        if (!drop && mode == Mode::Test && from >= 0) {
+            run.marble = play.focus = layout.plan.pieces[from].p;
+            play.status = "Checkpoint";
+        }
     }
     void simulate(float dt) override {
         if (mode == Mode::Classic) return Controls::simulate(dt);
-        play.step(dt, layout.plan, layout.lib, sound);
-        run = play.run;
+        advanceRun(layout.plan, layout.lib, sound);
+        run = displayRun(layout.plan);
     }
-    const V *trackingPoint() const override { return mode == Mode::Test ? &play.focus : nullptr; }
+    float rollingSpeed() const override {
+        return mode == Mode::Test ? railSpeed() : Controls::rollingSpeed();
+    }
+    const V *trackingPoint() const override { return mode == Mode::Test ? &current().focus : nullptr; }
     const char *status() const override {
-        return mode == Mode::Test ? play.status.c_str() : Controls::status();
+        if (mode != Mode::Test) return Controls::status();
+        if (run.running() && waiting(layout.plan.marbles)) return "Next release";
+        return current().status.c_str();
     }
-    void switchTo(Mode next) {
-        if (next == Mode::Test && layout.start() < 0) {
+    void scrub(float x, bool resume = false) {
+        int target = firstFrame() + int(roundf(sat((x - 609) / 473.f) * (lastFrame() - firstFrame())));
+        sound.roll(0);
+        seek(target, layout.plan, layout.lib);
+        if (resume && target == 0) sound.play(Release);
+        run = displayRun(layout.plan);
+        if (orbit.follow) orbit.aim = orbit.target = current().focus;
+        paused = run.running() && !resume;
+        fraction = 0;
+        resetClock();
+    }
+    void switchTo(Mode next, int checkpoint = -1) {
+        if (next == Mode::Test && checkpoint < 0 && layout.start() < 0) {
             tab = page = 0;
-            notify("Add a start gate first");
+            notify("Add a gate or select a part and click Start here");
             return;
         }
+        from = checkpoint;
+        setup = seeking = examples = false;
+        findings.clear();
         if (mode == Mode::Build) buildCamera = orbit;
         mode = next;
         swapping = false;
@@ -123,6 +169,7 @@ struct Editor : Controls {
     }
     void changed(bool refit = false) {
         place = {};
+        findings.clear();
         swapping = false;
         notify({});
         hoverPiece = -1;
@@ -140,7 +187,7 @@ struct Editor : Controls {
     void replace(Plan p) {
         layout.checkpoint();
         layout.plan = std::move(p);
-        layout.selected = -1;
+        layout.select(-1);
         changed(true);
     }
 
@@ -156,13 +203,34 @@ struct Editor : Controls {
         }
         return list;
     }
+    struct Inspector {
+        float x, width;
+        vector<Param> params;
+    };
+    Inspector inspector() const {
+        Inspector result{};
+        if (!place.active && !swapping && layout.selected >= 0 && !layout.multiple()) {
+            result.params = parameters(layout.plan.pieces[layout.selected].part(layout.lib));
+        }
+        result.width = place.active || swapping ? 603
+                       : layout.multiple()      ? 761
+                                                : 859 + 178 * result.params.size();
+        result.x = 968 - result.width / 2;
+        return result;
+    }
     vector<Target> targets() const {
         vector<Target> v;
         auto add = [&](Tool t, float x, float y, float w, float h, int a = 0) {
             v.push_back({t, x, y, w, h, a});
         };
         if (mode != Mode::Build) {
-            if (!hide) add(Tool::Edit, 1085, 31, 171, 52);
+            if (!hide) {
+                add(Tool::Edit, 1085, 31, 171, 52);
+                if (mode == Mode::Test && !speeds.empty()) {
+                    add(Tool::Replay, 459, 733, 126, 46);
+                    add(Tool::Seek, 598, 733, 496, 46);
+                }
+            }
             return v;
         }
         add(Tool::New, 366, 26, 107, 50);
@@ -175,8 +243,29 @@ struct Editor : Controls {
         add(Tool::Top, 1141, 26, 54, 50);
         add(Tool::View, 1202, 26, 54, 50);
         add(Tool::Help, 1263, 26, 54, 50);
-        add(Tool::Test, 1341, 23, 229, 56);
+        add(Tool::Test, 1333, 23, 175, 56);
+        add(Tool::Setup, 1516, 25, 55, 52);
 
+        if (examples) {
+            add(Tool::Starter, 808, 101, 225, 44);
+            add(Tool::JumpDemo, 808, 152, 225, 44);
+            add(Tool::Background, 797, 90, 247, 117);
+        }
+        if (setup) {
+            for (int sign : {-1, 1}) {
+                add(Tool::Count, sign < 0 ? 1341 : 1512, 149, 40, 40, sign);
+                add(Tool::Interval, sign < 0 ? 1341 : 1512, 201, 40, 40, sign);
+            }
+            add(Tool::Background, 1166, 94, 404, 199);
+        }
+        if (!findings.empty()) {
+            if (findings.size() > 1) {
+                add(Tool::Finding, 1164, 102, 40, 40, -1);
+                add(Tool::Finding, 1212, 102, 40, 40, 1);
+            }
+            add(Tool::Finding, 1260, 102, 40, 40, 0);
+            add(Tool::Background, 595, 93, 716, 58);
+        }
         for (int i = 0; i < 4; ++i) add(Tool::Tab, 34 + i * 75, 157, 74, 39, i);
         auto list = shelf();
         for (int i = 0; i < 8 && page * 8 + i < int(list.size()); ++i)
@@ -186,27 +275,44 @@ struct Editor : Controls {
                 add(Tool::Prev, 231, 102, 42, 44, -1);
                 add(Tool::Next, 282, 102, 42, 44, 1);
             }
-            add(Tool::Folder, 35, 674, 150, 42);
-            add(Tool::Reload, 189, 674, 93, 42);
+            add(Tool::Import, 35, 674, 141, 42);
+            add(Tool::Folder, 184, 674, 43, 42);
+            add(Tool::Reload, 235, 674, 43, 42);
             add(Tool::Guide, 286, 674, 44, 42);
         }
         for (int d : {-1, 1}) {
             add(Tool::Width, d < 0 ? 34 : 136, 808, 42, 43, d * 2);
             add(Tool::Depth, d < 0 ? 188 : 290, 808, 42, 43, d * 2);
         }
+        if (tab != 3) add(Tool::Check, 35, 674, 295, 42);
+        add(Tool::Decal, 165, 738, layout.plan.decal ? 121 : 165, 36);
+        if (layout.plan.decal) add(Tool::RemoveDecal, 293, 738, 37, 36);
         add(Tool::Background, 20, 97, 326, 780);
         if (place.active || layout.selected >= 0) {
-            add(Tool::Rotate, 803, 804, 123, 50);
-            add(Tool::Height, 941, 804, 46, 50, -1);
-            add(Tool::Height, 1064, 804, 46, 50, 1);
-            if (place.active || swapping)
-                add(Tool::Cancel, 1125, 804, 158, 50);
-            else {
-                add(Tool::Swap, 1125, 804, 96, 50);
-                add(Tool::Duplicate, 1233, 804, 54, 50);
-                add(Tool::Delete, 1299, 804, 54, 50);
+            auto panel = inspector();
+            float x = panel.x + 187;
+            add(Tool::Rotate, x, 804, 48, 50);
+            x += 60;
+            for (int i = 0; i <= int(panel.params.size()); ++i) {
+                int key = max(1, i);
+                if (!place.active && !swapping) add(Tool::SetValue, x + 40, 804, 86, 50, i);
+                add(i ? Tool::Parameter : Tool::Height, x, 806, 40, 46, -key);
+                add(i ? Tool::Parameter : Tool::Height, x + 126, 806, 40, 46, key);
+                x += 178;
             }
-            add(Tool::Background, 601, 793, 765, 73);
+            if (place.active || swapping)
+                add(Tool::Cancel, x, 804, 160, 50);
+            else {
+                if (!layout.multiple()) {
+                    add(Tool::Swap, x, 804, 81, 50);
+                    x += 90;
+                }
+                add(Tool::Group, x, 804, 97, 50);
+                add(Tool::Duplicate, x + 106, 804, 48, 50);
+                add(Tool::Delete, x + 163, 804, 48, 50);
+                add(Tool::Checkpoint, x + 220, 804, 106, 50);
+            }
+            add(Tool::Background, panel.x, 793, panel.width, 73);
         }
         return v;
     }
@@ -223,7 +329,7 @@ struct Editor : Controls {
         int result = -1;
         for (int i = 0; i < layout.count(); ++i) {
             const Piece &p = layout.plan.pieces[i];
-            const Type &t = layout.lib[p.type];
+            const Type &t = p.part(layout.lib);
             auto sample = [&](V pos, float size) {
                 V q = v.screen(p.world(pos));
                 if (q.z <= 0) return;
@@ -235,19 +341,25 @@ struct Editor : Controls {
             };
             for (V node : t.path) sample(node - V(0, .21), .49);
             if (finish(t)) {
-                float end = t.kind == Kind::Bell ? simpleBell.x : chainBell.x;
+                float end = bellPoint(t).x;
                 for (float j = 1; j < end; j += .25f) sample({j}, .68);
                 sample({end, .29}, 1.1);
             }
-            if (t.kind == Kind::Wheel) sample({1, 1.35}, 1.03);
+            if (t.kind == Kind::Wheel) sample({t.path.back().x * .5f, 1.35}, 1.03);
             if (t.kind == Kind::Start) sample({0, 1.19}, .7);
             if (t.kind == Kind::Lift)
-                for (float h = .5f; h < 3; h += .25f) sample({1, h}, .86f);
+                for (float h = .5f; h < t.path.back().y + .5f; h += .25f) sample({1, h}, .86f);
         }
         return result;
     }
     void begin(Piece p, int index, bool floating) {
         place = {};
+        place.clicked = index;
+        if (index >= 0 && layout.multiple()) {
+            place.section.capture(layout, false);
+            index = place.section.sources.front();
+            p = place.section.pieces.front();
+        }
         place.active = true;
         place.source = index;
         place.piece = p;
@@ -264,7 +376,7 @@ struct Editor : Controls {
         if (!place.moved && !place.floating && hypotf(mouseX - place.x, mouseY - place.y) < 6) return;
         place.moved = true;
         auto &p = place.piece;
-        auto &t = layout.lib[p.type];
+        auto &t = p.part(layout.lib);
         View v = view();
         V pt = v.plane(mouseX, mouseY, place.level) - place.grab;
         p.p = {half(pt.x), place.level, half(pt.z)};
@@ -275,9 +387,9 @@ struct Editor : Controls {
         if (held(7)) return;
         float best = 37;
         for (int i = 0; i < layout.count(); ++i) {
-            if (i == place.source) continue;
+            if (i == place.source || place.section.contains(i)) continue;
             const Piece &q = layout.plan.pieces[i];
-            const Type &u = layout.lib[q.type];
+            const Type &u = q.part(layout.lib);
             int next = nextPiece(layout.plan, layout.lib, i);
             if (finish(u) || t.kind == Kind::Start || (next >= 0 && next != place.source)) continue;
             V joint = q.exit(u);
@@ -291,9 +403,31 @@ struct Editor : Controls {
             }
         }
     }
+    string moveHeight(float dy) {
+        if (!layout.multiple()) return layout.raise(dy);
+        SectionCopy section;
+        section.capture(layout, false);
+        Piece p = section.pieces.front();
+        p.p.y += dy;
+        return section.place(layout, p, true);
+    }
+    void paste() {
+        if (clipboard.pieces.empty()) return notify("Group or duplicate a section to copy it first");
+        for (auto &p : clipboard.pieces)
+            if (p.part(layout.lib).kind == Kind::Start && layout.start() >= 0)
+                return notify("This copy contains a gate · one start gate per table");
+        begin(clipboard.pieces.front(), -1, true);
+        if (place.piece.group || clipboard.pieces.size() > 1) place.section = clipboard;
+        gallery.include(clipboard.pieces);
+    }
+    string placePart(bool commit) {
+        if (!place.section.pieces.empty()) return place.section.place(layout, place.piece, commit);
+        if (commit) return layout.put(place.piece, place.source);
+        return issue(place.piece, layout.plan, layout.lib, place.source);
+    }
     void install() {
         bool first = layout.start() < 0 && layout.lib[place.piece.type].kind == Kind::Start;
-        auto error = layout.put(place.piece, place.source);
+        auto error = placePart(true);
         if (error.empty())
             changed(first);
         else {
@@ -301,14 +435,57 @@ struct Editor : Controls {
             place = {};
         }
     }
+    void inspect(int index) {
+        if (findings.empty()) return;
+        finding = (index + int(findings.size())) % int(findings.size());
+        const auto &f = findings[finding];
+        if (f.piece >= 0) layout.select(f.piece);
+        notify({});
+    }
     void act(Tool tool, int value = 0) {
         if (tool == Tool::None || tool == Tool::Background) return;
-        if (tool == Tool::Delete && (swapping || (place.active && place.source < 0)))
-            tool = Tool::Cancel;
+        if (tool != Tool::Setup && tool != Tool::Count && tool != Tool::Interval) setup = false;
+        if (tool != Tool::Example) examples = false;
+        if (tool != Tool::Check && tool != Tool::Finding) findings.clear();
+        if (tool == Tool::Delete && (swapping || (place.active && place.source < 0))) tool = Tool::Cancel;
         if (tool != Tool::Tile && tool != Tool::Tab && tool != Tool::Prev && tool != Tool::Next)
             swapping = false;
         if (tool != Tool::Rotate && tool != Tool::Height && tool != Tool::Cancel) place = {};
         switch (tool) {
+        case Tool::Check:
+            if (findings.empty()) {
+                findings = diagnose(layout);
+                inspect(0);
+            } else
+                findings.clear();
+            break;
+        case Tool::Finding:
+            if (value)
+                inspect(finding + value);
+            else
+                findings.clear();
+            break;
+        case Tool::Setup:
+            setup = !setup;
+            notify({});
+            break;
+        case Tool::Count:
+        case Tool::Interval: {
+            Plan &p = layout.plan;
+            float minTime = releaseMinimum(p, layout.lib);
+            int n = clamp(p.marbles + (tool == Tool::Count ? value : 0), 1, 8);
+            float gap = max(minTime, p.interval);
+            if (tool == Tool::Interval) gap = clamp(gap + value * .5f, minTime, 15.f);
+            if (n == p.marbles && gap == max(minTime, p.interval)) break;
+            layout.checkpoint();
+            p.marbles = n;
+            p.interval = gap;
+            changed();
+            break;
+        }
+        case Tool::Checkpoint:
+            if (layout.selected >= 0) switchTo(Mode::Test, layout.selected);
+            break;
         case Tool::Test:
             switchTo(Mode::Test);
             break;
@@ -327,6 +504,10 @@ struct Editor : Controls {
             break;
         }
         case Tool::Example:
+            examples = !examples;
+            notify({});
+            break;
+        case Tool::Starter:
             replace(starter(layout.lib));
             break;
         case Tool::Tab:
@@ -347,6 +528,41 @@ struct Editor : Controls {
             int w = layout.plan.width, d = layout.plan.depth;
             if (layout.undo(tool == Tool::Redo))
                 changed(w != layout.plan.width || d != layout.plan.depth || layout.selected < 0);
+            break;
+        }
+        case Tool::RemoveDecal:
+            if (layout.plan.decal) {
+                layout.checkpoint();
+                layout.plan.decal.reset();
+                changed();
+            }
+            break;
+        case Tool::SetValue: {
+            if (layout.selected < 0) break;
+            if (value == 0) {
+                const Piece &p = layout.plan.pieces[layout.selected];
+                typeValue({"height", "Height", p.p.y, 1.25f, 24.25f, .5f});
+            } else {
+                auto params = inspector().params;
+                if (value <= int(params.size())) typeValue(params[value - 1]);
+            }
+            break;
+        }
+        case Tool::Parameter: {
+            if (layout.selected < 0 || !value) break;
+            auto params = inspector().params;
+            if (abs(value) > int(params.size())) break;
+            auto &param = params[abs(value) - 1];
+            float next = roundf(100 * (param.value + (value < 0 ? -param.step : param.step))) / 100;
+            if (next < param.low || next > param.high) {
+                notify(param.label + (value < 0 ? " is at its minimum" : " is at its maximum"));
+                break;
+            }
+            auto error = layout.adjust(param.key, next);
+            if (error.empty())
+                changed();
+            else
+                notify(error);
             break;
         }
         case Tool::Width:
@@ -380,6 +596,20 @@ struct Editor : Controls {
                 }
             }
             break;
+        case Tool::Group:
+            if (!layout.multiple()) {
+                notify("Shift-click or Command-click more pieces to group them");
+                break;
+            }
+            toggleGroup(layout);
+            changed();
+            if (selectedGroup()) {
+                clipboard.capture(layout, true);
+                notify(layout.contains(layout.start()) ? "Grouped with start gate · drag to move"
+                                                       : "Grouped · drag to move · V to place a copy");
+            } else
+                notify("Ungrouped · click a piece to edit it separately");
+            break;
         case Tool::Delete:
             layout.erase();
             changed();
@@ -390,11 +620,12 @@ struct Editor : Controls {
             break;
         case Tool::Duplicate:
             if (layout.selected >= 0) {
-                auto p = layout.plan.pieces[layout.selected];
-                if (layout.lib[p.type].kind == Kind::Start)
+                if (layout.contains(layout.start()))
                     notify("One start gate per run");
-                else
-                    begin(p, -1, true);
+                else {
+                    clipboard.capture(layout, true);
+                    paste();
+                }
             }
             break;
         case Tool::Rotate:
@@ -411,8 +642,17 @@ struct Editor : Controls {
                 place.level = p.p.y;
                 place.snapped = false;
             } else {
-                auto e =
-                    tool == Tool::Height ? layout.raise(.5f * value) : layout.put(p, layout.selected);
+                string e;
+                if (tool == Tool::Height)
+                    e = moveHeight(.5f * value);
+                else if (layout.multiple()) {
+                    SectionCopy section;
+                    section.capture(layout, false);
+                    p = section.pieces.front();
+                    p.dir = (p.dir + (value < 0 ? 3 : 1)) & 3;
+                    e = section.place(layout, p, true);
+                } else
+                    e = layout.put(p, layout.selected);
                 if (e.empty())
                     changed();
                 else
@@ -430,7 +670,9 @@ struct Editor : Controls {
         if (k == 7 && place.active && place.moved) movePreview();
         if (!down || repeat) return;
         if (mode != Mode::Build) {
-            if (k == 11 || k == 53)
+            if (k == 35 && mode == Mode::Test && !speeds.empty())
+                scrub(609, true);
+            else if (k == 11 || k == 53)
                 act(Tool::Edit);
             else
                 Controls::key(k, down, repeat);
@@ -442,10 +684,23 @@ struct Editor : Controls {
             act(Tool::Test);
             break;
         case 53:
-            if (place.active || swapping)
+            if (place.active || swapping || examples || setup || !findings.empty())
                 act(Tool::Cancel);
             else
-                layout.selected = -1;
+                layout.select(-1);
+            break;
+        case 9:
+            act(Tool::Cancel);
+            paste();
+            break;
+        case 40:
+            act(Tool::Check);
+            break;
+        case 35:
+            act(Tool::Checkpoint);
+            break;
+        case 5:
+            act(Tool::Group);
             break;
         case 15:
         case 14:
@@ -482,7 +737,8 @@ struct Editor : Controls {
     bool pointer(float x, float y) override {
         if (mode != Mode::Build) {
             bool hot = Controls::pointer(x, y);
-            return hot || at(x, y).tool == Tool::Edit;
+            if (seeking && x >= 0) scrub(x);
+            return hot || at(x, y).tool != Tool::None;
         }
         if (x >= 0 && mouseX >= 0) {
             if (drag == 0) {
@@ -502,9 +758,15 @@ struct Editor : Controls {
     void button(int i, bool down) override {
         auto target = at(mouseX, mouseY);
         if (mode != Mode::Build) {
+            if (i == 0 && !down) seeking = false;
             if (i == 0 && down && target.tool == Tool::Edit)
                 act(Tool::Edit);
-            else
+            else if (i == 0 && down && target.tool == Tool::Replay)
+                scrub(609, true);
+            else if (i == 0 && down && target.tool == Tool::Seek) {
+                seeking = true;
+                scrub(mouseX);
+            } else
                 Controls::button(i, down);
             return;
         }
@@ -518,17 +780,28 @@ struct Editor : Controls {
                 act(target.tool, target.value);
                 return;
             }
+            if (setup || examples) {
+                setup = examples = false;
+                return;
+            }
+            findings.clear();
             swapping = false;
             if (place.active && place.floating) {
                 movePreview();
                 install();
                 return;
             }
-            layout.selected = pick(mouseX, mouseY);
-            if (layout.selected < 0)
+            int picked = pick(mouseX, mouseY);
+            if (extendingSelection() && picked >= 0) {
+                layout.toggle(picked);
+                notify({});
+                return;
+            }
+            if (!layout.contains(picked)) layout.select(picked);
+            if (picked < 0)
                 drag = 0;
             else
-                begin(layout.plan.pieces[layout.selected], layout.selected, false);
+                begin(layout.plan.pieces[picked], picked, false);
             return;
         }
         if (drag == i) {
@@ -540,9 +813,10 @@ struct Editor : Controls {
             place = {};
         else if (place.moved)
             install();
-        else if (place.source >= 0)
+        else if (place.source >= 0) {
+            layout.select(place.clicked);
             place = {};
-        else if (layout.lib[place.piece.type].kind != Kind::Start && layout.outlet() < 0) {
+        } else if (layout.lib[place.piece.type].kind != Kind::Start && layout.outlet() < 0) {
             place.floating = true;
             notify("Click the table to place · Esc cancels");
         } else
@@ -550,7 +824,10 @@ struct Editor : Controls {
     }
     void focus(bool active) override {
         Controls::focus(active);
-        if (!active) place = {};
+        if (!active) {
+            place = {};
+            seeking = false;
+        }
     }
     void tick(float dt) override {
         messageTime = max(0.f, messageTime - dt);

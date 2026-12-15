@@ -1,4 +1,5 @@
 #include "Import.h"
+#include "Script.h"
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
 #include <cstring>
@@ -25,7 +26,7 @@ NSString *text(NSDictionary *part, NSString *key) {
     return s;
 }
 
-// Only a regular file alongside part.json is eligible. Do not follow links.
+// Only a regular file inside the part directory is eligible. Do not follow links.
 NSString *asset(NSString *folder, NSString *name, NSArray<NSString *> *extensions, off_t limit) {
     require([name isEqualToString:name.lastPathComponent] &&
                 [extensions containsObject:name.pathExtension.lowercaseString],
@@ -116,7 +117,19 @@ Meshes::Texture readTexture(NSString *file) {
     return Meshes::Texture(file.fileSystemRepresentation);
 }
 
-Type readPart(NSString *folder, const Library &library) {
+void validateIdentity(const Type &t, const Library &library) {
+    require(t.id.size() >= 8 && t.id.size() <= 55 && t.id.compare(0, 7, "custom.") == 0 &&
+                t.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_", 7) == string::npos,
+            "Use custom. followed by 1–48 lowercase letters, digits, hyphens or underscores");
+    require(findType(library, t.id) < 0, "Duplicate id " + t.id);
+    NSString *name = @(t.name.c_str());
+    require(name.length <= 24 &&
+                [name stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet].length &&
+                [name rangeOfCharacterFromSet:NSCharacterSet.controlCharacterSet].location == NSNotFound,
+            "Use a one-line name of at most 24 characters");
+}
+
+Meshes::Data readOBJ(Type &t, NSString *folder, const Library &library) {
     NSString *manifest = asset(folder, @"part.json", @[ @"json" ], 256 * 1024);
     NSData *data = [NSData dataWithContentsOfFile:manifest];
     require(data, "Cannot read part.json");
@@ -124,34 +137,62 @@ Type readPart(NSString *folder, const Library &library) {
     require([part isKindOfClass:NSDictionary.class], "Expected a JSON object in part.json");
     require(number(part[@"version"]) == 1, "Expected version 1");
 
-    Type t{};
-    t.kind = Kind::Custom;
     t.id = utf8(text(part, @"id"));
-    require(t.id.size() >= 8 && t.id.size() <= 55 && t.id.compare(0, 7, "custom.") == 0 &&
-                t.id.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789-_", 7) == string::npos,
-            "Use custom. followed by 1–48 lowercase letters, digits, hyphens or underscores");
-    require(findType(library, t.id) < 0, "Duplicate id " + t.id);
-    NSString *name = text(part, @"name");
-    require(name.length <= 24, "Use a name of at most 24 characters");
-    t.name = utf8(name);
+    t.name = utf8(text(part, @"name"));
+    validateIdentity(t, library);
     readPath(t, part);
 
     auto file = asset(folder, text(part, @"mesh"), @[ @"obj" ], 4 * 1024 * 1024);
     auto obj = Meshes::loadOBJ(file.fileSystemRepresentation);
     require(obj.indices.size() <= 3 * 100000, "OBJ exceeds 100,000 triangles");
-    t.low = t.high = obj.vertices.front().position;
-    for (const auto &v : obj.vertices) {
-        V p = v.position;
-        require(max({fabsf(p.x), fabsf(p.y), fabsf(p.z)}) <= 32, "OBJ coordinates must be in [-32, 32]");
-        t.low = {min(t.low.x, p.x), min(t.low.y, p.y), min(t.low.z, p.z)};
-        t.high = {max(t.high.x, p.x), max(t.high.y, p.y), max(t.high.z, p.z)};
+    // The importer keeps the original OBJ and records the inlet as its local origin.
+    if (part[@"origin"]) {
+        NSArray *values = part[@"origin"];
+        require([values isKindOfClass:NSArray.class] && values.count == 3,
+                "Expected [x, y, z] for origin");
+        V origin(number(values[0]), number(values[1]), number(values[2]));
+        require(max({fabsf(origin.x), fabsf(origin.y), fabsf(origin.z)}) <= 1024,
+                "Origin coordinates must be in [-1024, 1024]");
+        for (auto &vertex : obj.vertices) vertex.position -= origin;
     }
-    t.mesh = std::make_shared<Meshes::Mesh>(std::move(obj));
     if (part[@"texture"]) {
         auto image =
             asset(folder, text(part, @"texture"), @[ @"png", @"jpg", @"jpeg" ], 8 * 1024 * 1024);
         t.texture = readTexture(image);
     }
+    return obj;
+}
+
+Type readPart(NSString *folder, const Library &library) {
+    Type t{};
+    t.kind = Kind::Custom;
+    Meshes::Data mesh;
+    struct stat info{};
+    auto present = [&](NSString *name) {
+        return lstat([folder stringByAppendingPathComponent:name].fileSystemRepresentation, &info) == 0;
+    };
+    if (present(@"part.bell")) {
+        require(!present(@"part.json"), "Choose either part.bell or part.json in this folder");
+        NSString *file = asset(folder, @"part.bell", @[ @"bell" ], 64 * 1024);
+        NSString *source =
+            [NSString stringWithContentsOfFile:file encoding:NSUTF8StringEncoding error:nil];
+        require(source && [source rangeOfString:@"\0"].location == NSNotFound,
+                "Save part.bell as plain UTF-8 text");
+        mesh = Script::Builder(t).build(utf8(source));
+        validateIdentity(t, library);
+    } else {
+        require(present(@"part.json"), "Add part.bell or part.json to this folder");
+        mesh = readOBJ(t, folder, library);
+    }
+    t.low = t.high = mesh.vertices.front().position;
+    for (const auto &v : mesh.vertices) {
+        V p = v.position;
+        require(max({fabsf(p.x), fabsf(p.y), fabsf(p.z)}) <= 32,
+                "Mesh coordinates must be in [-32, 32]");
+        t.low = {min(t.low.x, p.x), min(t.low.y, p.y), min(t.low.z, p.z)};
+        t.high = {max(t.high.x, p.x), max(t.high.y, p.y), max(t.high.z, p.z)};
+    }
+    t.mesh = std::make_shared<Meshes::Mesh>(std::move(mesh));
     return t;
 }
 } // namespace

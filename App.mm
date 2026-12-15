@@ -1,6 +1,7 @@
 #include "workshop/Import.h"
 #include "workshop/Project.h"
 #include "workshop/WorkshopUI.h"
+#include "workshop/Wizard.h"
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 namespace Bellworks::Workshop {
@@ -18,7 +19,20 @@ struct MarbleRun final : WorkshopUI {
         loadParts(result, parts.fileSystemRepresentation, errors);
         return result;
     }
+    bool extendingSelection() const override {
+        auto flags = NSApp.currentEvent.modifierFlags;
+        return flags & (NSEventModifierFlagShift | NSEventModifierFlagCommand);
+    }
     void start() override {
+        // Enable standard keyboard editing in the native socket and value fields.
+        NSMenu *edit = [[NSMenu alloc] initWithTitle:@"Edit"];
+        [edit addItemWithTitle:@"Cut" action:@selector(cut:) keyEquivalent:@"x"];
+        [edit addItemWithTitle:@"Copy" action:@selector(copy:) keyEquivalent:@"c"];
+        [edit addItemWithTitle:@"Paste" action:@selector(paste:) keyEquivalent:@"v"];
+        [edit addItemWithTitle:@"Select All" action:@selector(selectAll:) keyEquivalent:@"a"];
+        NSMenuItem *entry = [NSMenuItem new];
+        [NSApp.mainMenu insertItem:entry atIndex:1];
+        entry.submenu = edit;
         sound.start();
         auto fm = NSFileManager.defaultManager;
         support =
@@ -84,6 +98,7 @@ struct MarbleRun final : WorkshopUI {
         if (error.empty()) {
             copy.lib = std::move(loaded);
             layout = std::move(copy);
+            clipboard = {};
             gallery.load(layout.lib);
             thumbs = makeThumbnails(*this);
             prepare(false);
@@ -107,20 +122,94 @@ struct MarbleRun final : WorkshopUI {
         a.informativeText = detail;
         [a runModal];
     }
+    void typeValue(const Param &param) override {
+        NSAlert *dialog = [NSAlert new];
+        dialog.messageText = @(param.label.c_str());
+        dialog.informativeText =
+            [NSString stringWithFormat:@"Choose a value from %g to %g in steps of %g.", param.low,
+                                       param.high, param.step];
+        NSTextField *field =
+            [NSTextField textFieldWithString:[NSString stringWithFormat:@"%g", param.value]];
+        field.frame = NSMakeRect(0, 0, 275, 26);
+        dialog.accessoryView = field;
+        dialog.window.initialFirstResponder = field;
+        [dialog addButtonWithTitle:@"Apply"];
+        [dialog addButtonWithTitle:@"Cancel"];
+        while ([dialog runModal] == NSAlertFirstButtonReturn) {
+            NSScanner *scanner = [NSScanner
+                scannerWithString:[field.stringValue stringByReplacingOccurrencesOfString:@","
+                                                                               withString:@"."]];
+            double number = 0;
+            if (![scanner scanDouble:&number] || !scanner.isAtEnd || !std::isfinite(number) ||
+                number < param.low - 1.e-5 || number > param.high + 1.e-5 ||
+                fabs(remainder(number - param.low, param.step)) > 1.e-5) {
+                NSBeep();
+                [field selectText:nil];
+                continue;
+            }
+            float value = param.low + param.step * roundf((number - param.low) / param.step);
+            if (fabs(value - param.value) < 1.e-5) return;
+            string error =
+                param.key == "height" ? moveHeight(value - param.value) : layout.adjust(param.key, value);
+            if (error.empty())
+                changed();
+            else
+                notify(error);
+            return;
+        }
+    }
     void files(Tool which) override {
+        if (which == Tool::JumpDemo) {
+            string file = [resources stringByAppendingPathComponent:@"Examples/Six-unit jump.bellworks"]
+                              .fileSystemRepresentation;
+            Plan demo;
+            string error;
+            if (readPlan(demo, layout.lib, file, error) && (error = validate(demo, layout.lib)).empty()) {
+                tab = page = 0;
+                replace(std::move(demo));
+                act(Tool::Check);
+            } else
+                notify(error);
+            return;
+        }
         if (which == Tool::Reload) return reload();
+        if (which == Tool::Import) {
+            if (shelf().size() >= 32)
+                return alert(@"The custom library is full",
+                             @"Move a part out of the Parts folder and reload before importing another.");
+            string error;
+            if (importPart(parts.fileSystemRepresentation, error)) {
+                auto before = layout.lib;
+                reload();
+                auto items = shelf();
+                for (size_t i = 0; i < items.size(); ++i) {
+                    const auto &part = layout.lib[items[i]];
+                    if (findType(before, part.id) >= 0) continue;
+                    page = int(i / 8);
+                    notify("Added " + part.name + " to Custom");
+                    break;
+                }
+            } else if (!error.empty()) {
+                alert(@"Could not import OBJ", @(error.c_str()));
+            }
+            return;
+        }
         if (which == Tool::Help) {
             alert(@"Build a marble run",
-                  @"Click New, then Start gate. Click tiles to connect them to the green outlet. Place "
-                  @"a booster before a loop. End with a bell or dominoes.\n\n"
-                  @"Drag a part from the library or move one on the table. Outlets snap to the new "
-                  @"piece. Hold X for free placement. Select a piece to rotate (Q or E), change the "
-                  @"height of connected pieces ([ or ]) or delete it. Z undoes and Y redoes.\n\n"
-                  @"Drag empty space to orbit. Right-drag to pan. Scroll to zoom. T looks down and C "
-                  @"frames the board.\n\n"
-                  @"Space tests or pauses the run. F tracks the marble. B returns to the workshop. Save "
-                  @"creates a portable project file. The OBJ tab includes a guide for making your own "
-                  @"parts.");
+                  @"Click New, then Start gate. Click tiles to extend the green outlet or drag them "
+                  @"onto the table. Hold X to skip snapping. Connect a bell or dominoes to finish.\n\n"
+                  @"Select a piece to edit its dimensions. Rise changes the outlet. Travel sets lift "
+                  @"height. Use Q or E to rotate, [ or ] to raise or lower the connected run, and "
+                  @"Z or Y to undo or redo. Click a value to type it.\n\n"
+                  @"Shift-click or Command-click to add or remove pieces. Drag them together, or "
+                  @"use Group (G) to keep them together. Groups can rotate and change height. "
+                  @"Ungroup (G) to edit individual dimensions. V places another copy.\n\n"
+                  @"K checks the track and shows jumps. Use the sliders button beside Test run for "
+                  @"timed releases. Space drops or pauses. P tests from the selection or replays a "
+                  @"run. Drag the speed graph to review it. B returns to building.\n\n"
+                  @"Drag empty space to orbit. Right-drag to pan. Scroll to zoom. F follows the "
+                  @"marble. T looks down in the workshop. C frames the board.\n\n"
+                  @"Custom lets you import an OBJ or open the guide to scripting your own parts.");
             return;
         }
         if (which == Tool::Folder || which == Tool::Guide) {
@@ -129,6 +218,19 @@ struct MarbleRun final : WorkshopUI {
                                  : [resources stringByAppendingPathComponent:@"CUSTOM_PARTS.md"];
             if (![NSWorkspace.sharedWorkspace openURL:[NSURL fileURLWithPath:path]])
                 notify("Could not open " + string(path.UTF8String));
+            return;
+        }
+        if (which == Tool::Decal) {
+            NSOpenPanel *picker = [NSOpenPanel openPanel];
+            picker.allowedContentTypes = @[ UTTypePNG, UTTypeJPEG ];
+            picker.prompt = @"Add decal";
+            if ([picker runModal] != NSModalResponseOK) return;
+            string error;
+            auto image = loadDecal(picker.URL.fileSystemRepresentation, error);
+            if (!image) return alert(@"Could not open image", @(error.c_str()));
+            layout.checkpoint();
+            layout.plan.decal = std::move(image);
+            changed();
             return;
         }
         bool save = which == Tool::Save;

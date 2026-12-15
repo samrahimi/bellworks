@@ -1,6 +1,8 @@
 #pragma once
 #include "../Controls.h"
 #include "Gadgets.h"
+#include "Decal.h"
+#include <map>
 #include "Layout.h"
 
 namespace Bellworks::Workshop {
@@ -84,7 +86,9 @@ inline void bench(const Plan &plan, bool editing) {
     box({0, -.16, 0}, {430, .22, 430}, M(0x071324, .96, .74));
     box({0, .175, 0}, {2 * x + .23f, .32, 2 * z + .23f}, ink, .15);
     box({0, .281, 0}, {2 * x + .16f, .12, 2 * z + .16f}, bronze, .056);
-    box({0, .39, 0}, {2 * x, .18, 2 * z}, M(0x103346, .47, .48), .077);
+    float gap = plan.decal ? .045f : 0;
+    box({0, .39f - gap, 0}, {2 * x, .18, 2 * z}, M(0x103346, .47, .48), .077);
+    if (plan.decal) drawDecal(plan.decal, plan.width, plan.depth);
     for (float sign : {-1.f, 1.f}) {
         float w = x - .23f, h = z - .23f;
         tube({-w, table, h * sign}, {w, table, h * sign}, .022, gold);
@@ -98,9 +102,9 @@ inline void bench(const Plan &plan, bool editing) {
     }
     if (editing) {
         for (int i = 1 - x; i < x; ++i)
-            box({float(i), table, 0}, {.023, .024, 2 * z - .5f}, i % 4 ? 0x1b475a : 0x32637a);
+            box({float(i), table + gap, 0}, {.023, .024, 2 * z - .5f}, i % 4 ? 0x1b475a : 0x32637a);
         for (int i = 1 - z; i < z; ++i)
-            box({0, table, float(i)}, {2 * x - .5f, .024, .023}, i % 4 ? 0x1b475a : 0x32637a);
+            box({0, table + gap, float(i)}, {2 * x - .5f, .024, .023}, i % 4 ? 0x1b475a : 0x32637a);
     }
 }
 
@@ -151,8 +155,8 @@ struct RailKit {
                 };
                 // No posts through the upper turns of a helix.
                 if (t.kind == Kind::Loop) {
-                    stand(1.64);
-                    stand(line.length() - 1.64);
+                    stand(loopLead(t) - .36f);
+                    stand(line.length() - loopLead(t) + .36f);
                 } else if (t.id.rfind("spiral", 0) == 0) {
                     V core = line.at(line.length() / 2).p * .5f;
                     core.y = -.42;
@@ -183,15 +187,36 @@ struct RailKit {
 
 struct Gallery {
     vector<RailKit> kits;
+    // Resized pieces share immutable paths with their copies. Keep only the
+    // active table's variants on the GPU, rebuilding on undo if necessary.
+    std::map<std::shared_ptr<const Type>, RailKit> variants;
+    void sync(const Plan &plan) {
+        decltype(variants) next;
+        for (const auto &p : plan.pieces) {
+            if (!p.shape || next.count(p.shape)) continue;
+            auto saved = variants.extract(p.shape);
+            if (!saved.empty())
+                next.insert(std::move(saved));
+            else
+                next.try_emplace(p.shape, *p.shape);
+        }
+        variants.swap(next);
+    }
+    void include(const vector<Piece> &pieces) {
+        for (const auto &p : pieces)
+            if (p.shape) variants.try_emplace(p.shape, *p.shape);
+    }
     void load(const Library &items) {
         kits.clear();
+        variants.clear();
         for (auto &t : items) kits.emplace_back(t);
     }
     void part(const Library &lib, const Piece &p, int highlight, const Motion &motion = {}) const {
         push();
         move(p.p);
         ry(-p.dir * PI / 2);
-        kits[p.type].draw(lib[p.type], table - p.p.y, motion, highlight, false);
+        const auto &kit = p.shape ? variants.at(p.shape) : kits[p.type];
+        kit.draw(p.part(lib), table - p.p.y, motion, highlight, false);
         pop();
     }
     void sample(const Library &lib, int type) const {

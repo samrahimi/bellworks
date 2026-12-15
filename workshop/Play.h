@@ -18,26 +18,40 @@ struct Play {
         status = "Add a start gate";
         for (int i = 0; i < int(plan.pieces.size()); ++i) {
             const Piece &p = plan.pieces[i];
-            if (lib[p.type].kind != Kind::Start) continue;
+            if (p.part(lib).kind != Kind::Start) continue;
             active = i;
             run.marble = focus = p.p + V(0, 1.25);
             status = "Ready";
             break;
         }
     }
-    void drop(const Plan &plan, const Library &lib, Foley &sound) {
+    void drop(const Plan &plan, const Library &lib, Foley &sound, int checkpoint = -1) {
         reset(plan, lib);
-        if (active < 0) return;
-        run.drop(sound);
-        run.marble = focus;
-        status = "Release";
+        if (checkpoint >= 0 && checkpoint < int(plan.pieces.size()) && checkpoint != active) {
+            sound.play(Release);
+            enter(plan, lib, checkpoint, 3);
+            focus = run.marble;
+        } else if (active >= 0) {
+            run.drop(sound);
+            run.marble = focus;
+            status = "Release";
+        }
+    }
+    float speed() const {
+        if (run.phase == Phase::Drop) return gravity * max(0.f, run.clock - .1f);
+        if (run.phase == Phase::Jump) return len(velocity);
+        return run.speed;
     }
     void step(float dt, const Plan &plan, const Library &lib, Foley &sound) {
         if (!run.running()) return;
         run.time += dt;
         run.clock += dt;
-        for (auto &m : motion)
-            if (m.trigger >= 0) m.trigger += dt;
+        for (auto &m : motion) {
+            if (m.trigger < 0) continue;
+            m.trigger += dt;
+            // Leave time to roll clear, then return the empty lift.
+            if (m.lift > 0) m.lift = 1 - smooth(.35f, 1.1f, m.trigger);
+        }
         const Piece &part = plan.pieces[active];
         Motion &m = motion[active];
         switch (run.phase) {
@@ -58,20 +72,26 @@ struct Play {
             flight(dt, plan, lib, sound);
             break;
         case Phase::Lift: {
-            int tooth = int(12 * m.lift);
-            m.lift = smooth(.16f, 2.f, run.clock);
-            if (tooth != int(12 * m.lift)) sound.play(Tick);
-            run.marble = part.world({1, 3 * m.lift});
+            const Type &type = part.part(lib);
+            float height = type.path.back().y;
+            float duration = liftDuration(type);
+            int tooth = int(4 * height * m.lift);
+            m.lift = smooth(.16f, duration, run.clock);
+            if (tooth != int(4 * height * m.lift)) sound.play(Tick);
+            float u = sat((run.clock - .16f) / (duration - .16f));
+            run.speed = height * 6 * u * (1 - u) / (duration - .16f);
+            run.marble = part.world({1, height * m.lift});
             if (m.lift >= 1) {
+                m.trigger = 0;
                 sound.play(Latch);
                 run.enter(Phase::Loop);
-                segment = 2;
+                segment = type.path.size() - 2;
                 run.speed = 3.5f;
             }
             break;
         }
         case Phase::Chain:
-            ending(dt, part, lib[part.type].kind == Kind::Dominoes, m.trigger, sound);
+            ending(dt, part, part.part(lib), m.trigger, sound);
             return;
         default:
             break;
@@ -90,11 +110,11 @@ struct Play {
         active = i;
         segment = 0;
         along = 0;
-        if (lib[p.type].kind != Kind::Start) motion[i] = {};
+        if (p.part(lib).kind != Kind::Start) motion[i] = {};
         run.enter(Phase::Loop);
         run.marble = p.p;
         run.speed = speed;
-        status = lib[p.type].name;
+        status = p.part(lib).name;
     }
     void stop(const char *reason) {
         run.enter(Phase::Done);
@@ -113,15 +133,14 @@ struct Play {
         // the next span, even when one tick crosses several mesh samples.
         while (dt > 0) {
             const Piece &p = plan.pieces[active];
-            const Type &type = lib[p.type];
+            const Type &type = p.part(lib);
             V a = type.path[segment], delta = type.path[segment + 1] - a;
             float span = len(delta);
             V local = norm(delta), d = rotate(local, p.dir);
             if (type.kind == Kind::Loop) {
                 // On the inverted arc, gravity can supply more inward force
                 // than the curve needs. An open rail cannot pull the ball back.
-                if (run.speed * run.speed < -local.x * gravity * workshopLoopRadius)
-                    return leave(d, true);
+                if (run.speed * run.speed < -local.x * gravity * type.bend) return leave(d, true);
                 V lateral = rotate({0, 0, 1}, p.dir);
                 axle = norm(lateral - dot(lateral, d) * d);
             } else if (d.x * d.x + d.z * d.z < 1.e-6f) {
@@ -152,10 +171,11 @@ struct Play {
             along += ds;
             run.marble = p.world(a + local * along);
             Motion &m = motion[active];
-            if (m.trigger < 0 && run.s >= 1 && (type.kind == Kind::Boost || type.kind == Kind::Wheel)) {
+            if (m.trigger < 0 && (type.kind == Kind::Boost || type.kind == Kind::Wheel) &&
+                run.s >= type.path.back().x * .5f) {
                 m.trigger = 0;
                 if (type.kind == Kind::Boost) {
-                    run.speed = max(run.speed, 9.f);
+                    run.speed = max(run.speed, type.strength);
                     sound.play(Spring);
                 } else {
                     run.speed *= .82f;
@@ -194,7 +214,7 @@ struct Play {
         V horizontal = norm({velocity.x, 0, velocity.z});
         for (int i = 0; i < int(plan.pieces.size()); ++i) {
             const Piece &p = plan.pieces[i];
-            const Type &t = lib[p.type];
+            const Type &t = p.part(lib);
             if (i == active || t.kind == Kind::Start || len(run.marble - p.p) > 1.2f ||
                 dot(horizontal, rotate({1}, p.dir)) < .85f)
                 continue;
@@ -226,7 +246,8 @@ struct Play {
         }
     }
 
-    void ending(float dt, const Piece &p, bool chain, float age, Foley &sound) {
+    void ending(float dt, const Piece &p, const Type &type, float age, Foley &sound) {
+        bool chain = type.kind == Kind::Dominoes;
         float hit = chain ? chainHit : bellHit;
         if (chain) {
             for (int i = 0; i < tileCount; ++i) {
@@ -234,8 +255,7 @@ struct Play {
                 if (age >= t && age - dt < t) sound.play(Domino);
             }
         }
-        V bell = chain ? chainBell : simpleBell;
-        focus = p.world(mix({1}, bell + V(0, 1.25), sat(age / (hit + .12f))));
+        focus = p.world(mix(type.path.back(), bellPoint(type) + V(0, 1.25), sat(age / (hit + .12f))));
         if (age >= hit) {
             if (run.bellAge < 0) sound.play(Bell);
             run.bellAge = age - hit;

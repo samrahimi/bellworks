@@ -10,5 +10,8 @@ check_bellworks() {
 }
 check_bellworks test check.cpp
 check_bellworks play_check workshop/play_check.cpp
-check_bellworks files_check --mesh workshop/Import.mm workshop/Project.mm workshop/files_check.cpp
+check_bellworks files_check --mesh workshop/Import.mm workshop/Project.mm workshop/Decal.mm workshop/files_check.cpp
 check_bellworks editor_check --mesh workshop/Import.mm workshop/editor_check.cpp
+check_bellworks decal_check --mesh workshop/Decal.mm workshop/decal_check.cpp
+check_bellworks diagnostics_check workshop/diagnostics_check.cpp
+check_bellworks wizard_check --mesh workshop/Import.mm workshop/Wizard.mm workshop/wizard_check.cpp -framework UniformTypeIdentifiers

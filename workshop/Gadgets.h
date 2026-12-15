@@ -104,11 +104,11 @@ inline void booster(float age) {
     }
 }
 
-inline void lift(float floor, float travel) {
+inline void lift(float floor, float height, float travel) {
     // The short fixed rails meet a matching section carried by the cradle.
-    float h = 3 * travel;
+    float h = height * travel;
     for (float d : {-1.f, 1.f}) {
-        float x = 1 + d * .75f, y = d > 0 ? 3 : 0;
+        float x = 1 + d * .75f, y = d > 0 ? height : 0;
         support({x, y + spineY}, floor);
         for (float z : {-spacing, spacing}) {
             rod({x - .25f, y + railY, z}, {x + .25f, y + railY, z}, .063, gold);
@@ -120,13 +120,13 @@ inline void lift(float floor, float travel) {
         box({1, h - .056f, d * .416f}, {.971, .034, .085}, gold, .014);
         cap({1 + d * .315f, h - .22f, .458}, .092);
 
-        V mast(1 + d * .798f, 3.4, -.516);
+        V mast(1 + d * .798f, height + .4f, -.516);
         support(mast, floor, .091);
         rod(mast, mast - V(0, 0, .354), .086, bronze);
         washer(mast, .08, .13, gold);
 
         // A pair of cables over the sheaves lowers the counterweights.
-        V pulley(1 + d * .426f, 3.43, -.754);
+        V pulley(1 + d * .426f, height + .43f, -.754);
         V rope = pulley - V(d * .227f);
         V weight = pulley + V(d * .227f, -.19f - h);
         rod(rope, {rope.x, h - .393f, rope.z}, .025, gold);
@@ -141,7 +141,7 @@ inline void lift(float floor, float travel) {
         cap({0, 0, .011}, .103);
         pop();
     }
-    box({1, 3.43, -.86}, {1.72, .16, .146}, petrol, .049);
+    box({1, height + .43f, -.86}, {1.72, .16, .146}, petrol, .049);
     box({1, h - .46f, -.204}, {.993, .174, 1.27}, petrol, .043);
     // Release the latch only when the upper rails are aligned.
     box({1.427, h - .14f - .431f * smooth(.89, 1, travel)}, {.102, .47, .646}, rubber, .039);
@@ -245,6 +245,12 @@ inline void finale(float floor, float age, bool chain) {
 
 // Called in the part's local frame, with the table top at tableY.
 inline void gadgets(const Type &part, float tableY, const Motion &state) {
+    // Keep the mechanisms at their original scale. Longer rails centre the
+    // wheels and move the whole finale to the end of the running surface.
+    V end = part.path.back();
+    push();
+    if (part.kind == Kind::Boost || part.kind == Kind::Wheel) move(end.x * .5f - 1, 0, 0);
+    if (finish(part)) move(end.x - 1, 0, 0);
     switch (part.kind) {
     case Kind::Start:
         Hardware::startGate(tableY, state.gate);
@@ -256,7 +262,7 @@ inline void gadgets(const Type &part, float tableY, const Motion &state) {
         Hardware::paddleWheel(tableY, state.trigger);
         break;
     case Kind::Lift:
-        Hardware::lift(tableY, state.lift);
+        Hardware::lift(tableY, end.y, state.lift);
         break;
     case Kind::Bell:
         Hardware::finale(tableY, state.trigger, false);
@@ -267,5 +273,6 @@ inline void gadgets(const Type &part, float tableY, const Motion &state) {
     default:
         break;
     }
+    pop();
 }
 } // namespace Bellworks::Workshop
