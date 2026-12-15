@@ -2,11 +2,13 @@
 
 An interactive tabletop marble run built with StageKit and Metal. Start the run whenever you like. You can move the camera before release, during the run and while paused.
 
-![The marble waits at the release gate above the loop, counterweight lift and dominoes.](Bellworks.jpg)
+[Watch the 27-second run](https://samrahimi.github.io/godivas-hymn-metal/#bellworks) · [StageKit examples](../README.md)
+
+[![The marble waits at the release gate above the loop, counterweight lift and dominoes.](Bellworks.jpg)](https://samrahimi.github.io/godivas-hymn-metal/#bellworks)
 
 ## Play
 
-Open **Bellworks.app** in this folder. To build it from source on a Metal-capable Mac with Xcode Command Line Tools, run the following from the repository root.
+On a Metal-capable Mac with Xcode Command Line Tools, run these commands from the repository root. The build script enables StageKit’s [mesh module](../../StageKit/modules/mesh/README.md) and creates **Bellworks.app** in this folder. It needs no Jolt or FFmpeg installation.
 
 ```sh
 ./examples/marble-run/build
@@ -14,6 +16,8 @@ open ./examples/marble-run/Bellworks.app
 ```
 
 Click **Drop marble** or press **Space**. For a closer look, try **Follow** before dropping the marble. The camera follows the action all the way to the bell. You can still orbit and zoom.
+
+To inspect the jump, press **V** twice from normal speed to slow the run to ¼×. Press **Space** in midair, drag to look down the landing ramp, then press **Space** again to resume.
 
 | Control | Action |
 | --- | --- |
