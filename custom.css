@@ -1,0 +1,50 @@
+dialog.custom-part {
+  color-scheme: dark;
+  --accent:#ffc16b;
+  color:#fff9ed;
+  background:#162335;
+  border:1px solid #627082;
+  width:min(692px,95vw);
+  max-height:94dvh;
+  overflow:auto;
+  border-radius:18px;
+  padding:clamp(16px,3vw,28px);
+  box-shadow:0 16px 76px #0008;
+  font:550 15px/1.46 system-ui,sans-serif;
+  overflow-wrap:anywhere;
+  user-select:text;
+  pointer-events:auto;
+}
+.custom-part::backdrop {background:#020813a8}
+.custom-part h2 {margin:0 0 8px; font-size:24px; letter-spacing:-.03em}
+.custom-part p {color:#c5d2e2; margin:4px 0 15px}
+.custom-part pre {
+  white-space:pre-wrap; font:14px/1.5 ui-monospace,monospace;
+  background:#0c1725; padding:14px; border-radius:10px;
+  margin-bottom:0; max-height:54dvh; overflow:auto;
+}
+.custom-part a,.custom-part .outlet {color:var(--accent)}
+.custom-part .inlet {color:#4bee8e}
+.custom-part .pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
+.custom-part canvas {position:static; margin-top:5px; width:100%; height:auto; background:#0b1a29; border-radius:9px; cursor:default}
+.custom-part input,.custom-part textarea,.custom-part select {
+  display:block; color:inherit; font:inherit; padding:.55em .7em;
+  border:1px solid #586981; background:#101a28; border-radius:8px; width:100%; margin-top:5px;
+}
+.custom-part textarea {font-family:ui-monospace,monospace; resize:vertical}
+.custom-part output {display:block; color:#80e9d8; margin:10px 0; white-space:pre-wrap}
+.custom-part output.error {color:#ff9289}
+.custom-part .actions {display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px}
+.custom-part .actions a {margin-right:auto}
+.custom-part button {padding:10px 17px; font:650 15px system-ui; height:auto; width:auto; border:1px solid #758090; border-radius:24px; background:#263649; color:#fff9ed; cursor:pointer}
+.custom-part button[type=submit] {background:var(--accent); border-color:var(--accent); color:#162335}
+.custom-part button:disabled {opacity:.45; cursor:default}
+.custom-part button:hover {filter:brightness(1.18)}
+@media(max-width:520px) {
+  .custom-part .pair {grid-template-columns:1fr}
+}
+.custom-part .library {margin:14px 0}
+.custom-part summary {cursor:pointer; color:#80e9d8; padding:6px 0}
+.custom-part .part-row {display:flex; flex-wrap:wrap; align-items:center; padding:8px 0; gap:10px; border-top:1px solid #426075}
+.custom-part .part-row strong {margin-right:auto}
+.custom-part .part-row button {font-size:13px; padding:7px 10px}

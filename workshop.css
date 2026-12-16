@@ -1,0 +1,83 @@
+#studio {
+  position:fixed; left:0; top:0; pointer-events:none;
+  width:calc(1600px + var(--extra-x)); height:calc(900px + var(--extra-y));
+  transform-origin:top left; transform:scale(var(--scale)); font:560 18px/1.2 system-ui,sans-serif;
+  color:#fff9ee; --muted:#bac8da; --mint:#78ecd2; --accent:#ffbf5c; --slate:#192638;
+}
+#studio::before {content:"";position:absolute;inset:0;background:linear-gradient(#080f1b,transparent 138px,transparent calc(100% - 138px),#070e19ed)}
+/* Keep the native 1600×900 target coordinates in layout. Move each group
+   visually to its edge, including its popovers and the inspector fields. */
+#studio > * {position:absolute; translate:calc(var(--extra-x) / 2) 0}
+#studio > :is(h1,.shelf,.library-tip,.dock-left) {
+  translate:min(calc(var(--extra-x) / 2),calc(env(safe-area-inset-left,0px) / var(--scale))) 0;
+}
+#studio > :is(.setup,.dock-right) {
+  translate:max(calc(var(--extra-x) / 2),calc(var(--extra-x) - env(safe-area-inset-right,0px) / var(--scale))) 0;
+}
+#studio > :is(.hint,.dock-bottom) {translate:calc(var(--extra-x) / 2) var(--extra-y)}
+#studio h1 {left:31px; top:26px; font-size:30px; height:48px; gap:11px}
+#studio h1 em {font-size:24px; font-weight:520; font-style:normal; letter-spacing:-.5px; color:var(--accent)}
+#studio .panel, #telemetry, dialog#number, dialog#help {
+  border-radius:21px; background:#101a29f7; border:1px solid #ddebff30;
+  box-shadow:0 12px 28px #02091638,inset 0 1px #ffffff08;
+}
+#studio .panel {pointer-events:auto}
+#studio .shelf {left:20px;top:97px;width:326px;height:780px}
+#studio .shelf strong {position:absolute;left:18px;top:13px;font-size:24px}
+#studio .shelf span {position:absolute;right:17px;top:18px;font-size:17px;color:var(--muted)}
+#studio .shelf .tabs {position:absolute;left:12px;top:58px;width:300px;height:41px;border-radius:12px;background:#080f1a}
+#studio .shelf .base {position:absolute;left:16px;right:16px;top:631px;border-top:1px solid #cde3ff29;padding-top:14px;font-weight:660;font-size:21px}
+#studio .dim {top:683px; position:absolute; width:142px;display:grid;text-align:center;gap:15px;font-size:16px;color:var(--muted)}
+#studio .dim b {font-size:22px;color:#fff9e9}
+#studio button {background:#1c2a3e;border-color:#ffffff29;border-radius:14px;gap:9px;padding:0;font-size:18px;font-weight:610;box-shadow:inset 0 1px #ffffff05;touch-action:none;white-space:nowrap}
+#studio button:hover:not(:disabled) {background:#33485f;border-color:#deeafd70}
+#studio button:active {transform:none}
+#studio button:disabled {color:#8192a9; cursor:default}
+#studio button svg {width:21px;height:21px}
+#studio button.picked {color:var(--mint);background:#1a4549;border-color:#5de2c488}
+#studio button[data-tool=Tab] {background:none;border:0;font-size:16px;border-radius:11px;box-shadow:none}
+#studio button[data-tool=Tab].picked {background:#26484e}
+#studio button[data-tool=Tile] {background:var(--slate);border-radius:14px;display:flex;flex-direction:column;justify-content:start;padding:2px;gap:3px;overflow:hidden;font-size:16px}
+#studio button[data-tool=Tile] canvas {width:100%;height:76px;pointer-events:none;border-radius:11px 11px 4px 4px}
+#studio button[data-tool=Tile] span {display:block;width:100%;text-overflow:ellipsis;overflow:hidden;line-height:23px}
+#studio button[data-tool=Tile]:hover,#studio button[data-tool=Tile].picked {border-color:var(--mint);color:var(--mint);cursor:grab}
+#studio button[data-tool=Test], dialog button.primary {background:linear-gradient(#ffcd71,#ffb94e);color:#171c27;border:1px solid #ffe2a4;font-weight:730;border-radius:28px;font-size:21px;box-shadow:0 3px #854d22}
+#studio button[data-tool=Test]:hover,dialog button.primary:hover {background:#ffda90}
+#studio button.compact {font-size:16px;border-radius:11px}
+#studio button[data-tool=SetValue] {color:transparent;background:none;border:none;box-shadow:none}
+#studio button[data-tool=SetValue]:hover {background:#7aebda16}
+#studio button[data-tool=Delete]:hover {background:#6e2d2a}
+#studio .field, #studio .piece-title {display:flex;align-items:center;flex-direction:column;gap:4px;font-weight:630;font-size:19px;line-height:1.14}
+#studio .field span, #studio .piece-title small {color:var(--muted);font-size:15px;font-weight:540}
+#studio .field b {color:var(--mint); font-variant-numeric:tabular-nums}
+#studio .piece-title b {width:100%;text-align:center;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#studio .hint {left:965px;transform:translateX(-50%);text-align:center;top:819px;font-size:19px;text-shadow:0 1px 5px #050810;white-space:nowrap}
+#studio .note {left:960px;transform:translateX(-50%);top:100px;max-width:990px;min-width:200px;width:max-content;padding:12px 20px;line-height:1.4;border-radius:14px;pointer-events:none;overflow-wrap:anywhere;text-align:center}
+#studio .finding {display:flex;align-items:center;gap:20px;padding-left:22px;padding-right:160px;font-size:17px}
+#studio .finding strong {font-variant-numeric:tabular-nums}
+#studio .setup {left:1166px;top:94px;width:404px;height:199px;padding:14px 21px}
+#studio .setup h2 {font-size:21px;margin:0 0 9px}
+#studio .setup div {display:flex;align-items:center;justify-content:space-between;height:52px;color:var(--muted)}
+#studio .setup b {margin-right:48px;width:105px;text-align:center;color:var(--mint);font-size:20px}
+#studio .setup p {margin:9px 0;text-align:center;font-size:16px}
+#studio .library-tip {top:465px;left:58px;width:249px;text-align:center;color:var(--muted);line-height:1.4;font-size:17px}
+#studio .library-tip strong {display:block;color:var(--mint);margin-bottom:10px;font-size:20px}
+dialog#number,dialog#help {color:#f8f6ef; width:min(470px,94vw);padding:24px;font-size:15px;font-weight:460;line-height:1.5;user-select:text}
+dialog#help {width:min(590px,94vw)}
+dialog::backdrop {background:#030814a6}
+dialog h2 {margin:0;font-size:22px}
+dialog p {color:#cdd6e6}
+dialog kbd {display:inline-grid;vertical-align:baseline;font:600 13px system-ui;height:1.45em;color:white;background:#233246;border-color:#456178}
+dialog#number footer {position:static;padding:0;justify-content:flex-end;gap:8px;margin-top:20px;background:none}
+#number input {width:100%;font:550 18px system-ui;border-radius:10px;background:#09111e;border:1px solid #4a6b7a;padding:10px;color:white;outline-color:#7bedd3}
+#number button,#help button {width:auto;height:40px;padding:0 18px;font-size:15px}
+#back,#replay {width:auto;padding-inline:1em;gap:.4em}
+#telemetry {position:absolute;bottom:14vmin;left:50%;transform:translateX(-50%);padding:11px 16px;display:flex;gap:18px;align-items:center;pointer-events:auto;font-size:clamp(12px,1.8vmin,16px)}
+#replay {height:2.7em;white-space:nowrap}
+.trace {width:clamp(265px,34vw,535px);font-variant-numeric:tabular-nums}
+.trace>div {display:flex;justify-content:space-between;align-items:center;margin:0 0 6px}
+#velocity {color:#74ecce}
+#ball:before {content:'';display:inline-block;height:.65em;width:.65em;border-radius:50%;background:var(--ball);margin-right:.48em}
+#plot {width:100%;height:26px;cursor:ew-resize;border-radius:6px;background:#060f19}
+@media(max-width:720px) {#back {padding-inline:.65em} #back svg {display:none} #telemetry {bottom:85px} .hints{display:none}}
+@media(max-width:535px) {main h1{display:none} header{justify-content:center} #telemetry {bottom:123px;gap:6px;padding:8px} .trace{width:56vw}}
