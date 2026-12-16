@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+mkdir -p .tools public
+revision=$(sed -n 's/^revision=//p' ../scripts/stagekit)
+kit="${STAGEKIT_ROOT:-../.build/stagekit/$revision}"
+if [[ ! -f "$kit/StageKit/Scene.h" && -z "${STAGEKIT_ROOT:-}" ]]; then kit=../../music-videos; fi
+if [[ ! -f "$kit/StageKit/Scene.h" ]]; then
+    echo "Set STAGEKIT_ROOT to the directory containing StageKit/" >&2
+    exit 1
+fi
+case "${1:-web}" in
+    web|mac|both) ;;
+    *) echo 'Usage: ./build [web|mac|both]' >&2; exit 1 ;;
+esac
+if [[ ! -f .tools/nlohmann/json.hpp ]]; then
+    mkdir -p .tools/nlohmann
+    curl -fsSL --retry 2 https://raw.githubusercontent.com/nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp -o .tools/nlohmann/json.hpp
+fi
+echo "aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63  .tools/nlohmann/json.hpp" | shasum -a 256 -c -
+if [[ "${1:-web}" == mac ]]; then exec ./native "$kit"; fi
+python3 prepare.py "$kit"
+compiler="${EMXX:-.tools/emsdk/upstream/emscripten/em++}"
+if [[ -z "${EMXX:-}" && ! -x "$compiler" ]]; then
+    if [[ ! -x .tools/emsdk/emsdk ]]; then
+        git clone -q --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git .tools/emsdk
+    fi
+    (cd .tools/emsdk; ./emsdk install 4.0.23; ./emsdk activate 4.0.23)
+fi
+"$compiler" -std=c++17 -O2 -msimd128 -fwasm-exceptions --no-entry -sSTANDALONE_WASM=1 \
+    -sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=33554432 -sSTACK_SIZE=1048576 \
+    -Iinclude -I.tools -I../workshop -I"$kit" studio.cpp -o .tools/studio.wasm
+install -m 644 .tools/studio.wasm public/studio.wasm
+cp ../Bellworks.svg public/bellworks.svg
+cp ../Examples/'Six-unit jump.bellworks' public/jump.bellworks
+cp -R ../Parts/TideBridge public/
+sed -e 's|(Parts/TideBridge/|(TideBridge/|g' \
+    -e 's|(Parts/TideBridge)|(https://github.com/samrahimi/bellworks/tree/main/Parts/TideBridge)|g' \
+    ../CUSTOM_PARTS.md > public/CUSTOM_PARTS.md
+if [[ "${1:-web}" == both ]]; then ./native "$kit"; fi

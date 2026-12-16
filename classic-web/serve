@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Serve the experiment on loopback. Port 0 allocates a private test origin."""
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import sys
+
+
+class Server(ThreadingHTTPServer):
+    # Chrome can request more modules at startup than the default backlog of 5.
+    request_queue_size = 64
+
+
+class PublicFiles(SimpleHTTPRequestHandler):
+    root = Path(__file__).resolve().parent / "public"
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map,
+                      ".wasm": "application/wasm", ".wgsl": "text/plain"}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(self.root), **kwargs)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 48627
+with Server(("127.0.0.1", port), PublicFiles) as server:
+    print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Build the same editor and simulation for Apple Silicon without writing into
+# either source checkout or ever opening the production workspace.
+set -euo pipefail
+cd "$(dirname "$0")"
+kit=$1
+dest="$PWD/.tools/mac"
+mkdir -p "$dest/StageKit"
+rsync -a --exclude=.build --exclude=.git "$kit/StageKit/" "$dest/StageKit/"
+app="$PWD/Bellworks Lab.app"
+contents="$app/Contents"
+mkdir -p "$contents/MacOS" "$contents/Resources"
+cp -R ../Examples ../Parts ../CUSTOM_PARTS.md "$contents/Resources/"
+cp ../Info.plist "$contents/"
+plutil -replace CFBundleIdentifier -string local.stagekit.bellworks.lab "$contents/Info.plist"
+plutil -replace CFBundleName -string 'Bellworks Lab' "$contents/Info.plist"
+if [[ -f ../Bellworks.app/Contents/Resources/Bellworks.icns ]]; then
+    cp ../Bellworks.app/Contents/Resources/Bellworks.icns "$contents/Resources/"
+fi
+# Keep the experiment's autosave and installed parts next to the lab bundle.
+python3 - <<'PY'
+from pathlib import Path
+app = Path('../App.mm').read_text()
+start = app.index('support =\n')
+end = app.index('parts = [support', start)
+app = app[:start] + '''support = [NSBundle.mainBundle.bundlePath.stringByDeletingLastPathComponent
+            stringByAppendingPathComponent:@"Lab Workspace"];
+        ''' + app[end:]
+assert 'NSApplicationSupportDirectory' not in app
+Path('.tools/mac/App.mm').write_text(app.replace('game, "Bellworks",', 'game, "Bellworks Lab",'))
+PY
+"$dest/StageKit/compile" --mesh -arch arm64 -I.. -I.tools "$dest/App.mm" NativeProject.mm \
+    ../workshop/{Import,Decal,Wizard}.mm \
+    -framework UniformTypeIdentifiers -o "$contents/MacOS/Bellworks"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"

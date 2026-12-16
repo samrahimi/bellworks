@@ -1,0 +1,6 @@
+.tools/
+*.log
+.DS_Store
+
+/Bellworks Lab.app/
+/Lab Workspace/
