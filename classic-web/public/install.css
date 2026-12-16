@@ -1,0 +1,49 @@
+#install-dialog {
+  width:min(388px, 100vw - 32px);
+  max-width:calc(100vw - 24px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding:28px 26px 18px;
+  border:1px solid #ddebff38;
+  border-radius:26px;
+  color:#fff9ed;
+  background:radial-gradient(ellipse at 50% 0, #1c394c 0, transparent 55%), #101a29;
+  box-shadow:0 24px 64px #04081075, inset 0 1px #ffffff0a;
+  font:500 16px/1.45 system-ui,sans-serif;
+  text-align:center;
+  overscroll-behavior:contain;
+}
+#install-dialog::backdrop {background:#030918b8}
+#install-dialog img {
+  display:block; margin:0 auto 16px; border-radius:22%;
+  box-shadow:0 5px 14px #02091655,0 0 0 1px #c4e6ff30;
+}
+#install-dialog h2 {margin:0; font-size:26px; line-height:1.2; font-weight:740; letter-spacing:-.035em}
+#install-dialog p {margin:10px 0 0; color:#c8d7e6; text-wrap:pretty}
+#install-steps {text-align:left; padding-left:1.5em; margin:14px 0 0; color:#e3edf5}
+#install-steps li {padding-left:4px}
+#install-steps li + li {margin-top:8px}
+#install-steps li::marker {color:#ffbf5c; font-weight:730}
+#install-dialog .install-actions {display:flex; flex-direction:column; gap:8px; margin-top:24px}
+#install-dialog button {height:auto; min-height:48px; width:100%; padding:10px 12px; font-size:16px}
+#install-accept {
+  border:1px solid #ffe2a4; color:#171c27; background:linear-gradient(#ffcd71,#ffb94e);
+  box-shadow:0 3px #854d22; font-weight:710;
+}
+#install-accept:hover {background:#ffda90}
+#install-dismiss {color:#d6e4f0; background:transparent; border-color:transparent; box-shadow:none}
+#install-dismiss:hover {background:#ffffff0a}
+@media (max-width:360px), (max-height:500px) {
+  #install-dialog {font-size:15px; padding:20px 18px 12px}
+  #install-dialog h2 {font-size:23px}
+  #install-dialog img {width:60px; height:60px; margin-bottom:12px}
+  #install-dialog .install-actions {margin-top:16px}
+}
+@media (min-width:520px) and (max-height:500px) {
+  #install-dialog[open] {
+    width:520px; display:grid; grid-template-columns:64px 1fr;
+    column-gap:18px; text-align:left; padding:22px;
+  }
+  #install-dialog img {margin:0; width:64px; height:64px}
+  #install-dialog .install-actions {grid-column:1/-1; flex-direction:row-reverse}
+  #install-dialog button {width:auto; flex:1; font-size:15px}
+}

@@ -29,7 +29,7 @@ async function start() {
   const gpu = await createRenderer(canvas,w,fail);
   let preset = matchMedia('(pointer:coarse)').matches ? 1 : 0;
   await gpu.quality(qualities[preset]);
-  const ui = workshop(gpu);
+  const ui = workshop(gpu,selectTool);
   let idle=0, previous, measuredAt, frames=0, endHold=0, audioOn=false;
   let showHUD=true, mode=-1, revision=0, lastState='', tip=false, dirty=true, drag=null, placing=false;
   const trace=graph(w,redraw);
@@ -158,6 +158,7 @@ async function start() {
       return;
     }
     if (code==='Enter' && e.target.tagName==='BUTTON') return;
+    if (mode===BUILD && code==='Escape' && ui.dismiss()) return;
     if (mode!==BUILD && ['KeyM','KeyH','KeyQ'].includes(code)) {
       if (e.repeat) return;
       if (code==='KeyM') sound.click();
@@ -188,9 +189,6 @@ async function start() {
     // The camera expands around the center. The DOM can use the full viewport.
     originX=(width/scale-1600)/2;
     originY=(height/scale-900)/2;
-    studio.style.setProperty('--scale',scale);
-    studio.style.setProperty('--extra-x',2*originX+'px');
-    studio.style.setProperty('--extra-y',2*originY+'px');
     invalidate();
   }
   new ResizeObserver(resize).observe(canvas);
@@ -205,11 +203,11 @@ async function start() {
     return Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);
   }
   function pointAtButton(button) {
-    return w.pointer(button.offsetLeft+button.offsetWidth/2,button.offsetTop+button.offsetHeight/2,0);
+    return w.pointer(Number(button.dataset.x),Number(button.dataset.y),0);
   }
   function pointer(e) {
     // Captured drags still need to distinguish the visible controls from the
-    // canvas. CSS translations leave offsetLeft/Top in native tool coordinates.
+    // canvas. Tools use the editor's coordinates at every screen size.
     // Camera drags continue in scene coordinates even across a button.
     const hit=placing && canvas.hasPointerCapture(e.pointerId)
       ? document.elementFromPoint(e.clientX,e.clientY) : e.target;
@@ -229,6 +227,7 @@ async function start() {
     if (fingers.size>1) { w.blur(); drag=null; invalidate();return; }
     drag=e.button===0?0:1;
     if (mode===BUILD) {
+      ui.dismiss();
       pointer(e);
       w.button(drag,1,Number(e.shiftKey||e.metaKey||e.ctrlKey));
       changed();
@@ -237,12 +236,15 @@ async function start() {
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=press;
   studio.onpointerdown=e=>{if (e.target.closest('[data-tool=Tile]')) press(e);};
-  studio.onclick=e=>{
-    const b=e.target.closest('button');
-    if (!b || b.disabled || (b.dataset.tool==='Tile' && e.detail)) return;
+  function selectTool(b) {
     pointAtButton(b);
     w.button(0,1,0); w.button(0,0,0);
     changed();
+  }
+  studio.onclick=e=>{
+    const b=e.target.closest('button');
+    if (!b || b.disabled || (b.dataset.tool==='Tile' && e.detail)) return;
+    if (!ui.activate(b)) selectTool(b);
   };
   canvas.onpointermove=e=>{
     const old=fingers.get(e.pointerId);

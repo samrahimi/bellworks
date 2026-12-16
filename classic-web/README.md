@@ -6,6 +6,10 @@ Run `./serve` here and open [Workshop](http://127.0.0.1:48627/) in desktop Chrom
 
 ## Try it
 
+Install from the welcome dialog or continue in the browser. On iPhone, use **Share → Add to Home Screen** in Safari. To reopen the installation instructions, choose **Install Bellworks** from the Studio menu or from **Building tips** on desktop. Standalone launches and the direct Classic link skip this dialog. Installation uses the web manifest without an offline cache.
+
+Each Studio panel has an arrow to hide it. Tap the panel name to restore it. On phones, look in the top left menu for files and examples. Use the arrows beside Parts to page through the library, and drag a tile directly to the table. Select a piece to see its properties. Each pair of minus and plus buttons changes the number between them. More actions are under **…** when space is tight.
+
 The first session opens an editable 19-piece run. Click a part to inspect it or drag to move it. Click a number to type a dimension. Shift-click to select multiple pieces, press **G** to group, and **Z** or **Y** to undo or redo. **T** toggles top view and **C** frames the table.
 
 For a quick simulation check, choose **Examples → Six-unit jump**. Inspect the predicted arc, start **Test × 3**, press **F** to follow, drag across the speed graph and press **P** to replay. **Space** pauses or resumes and **B** returns to the editor. Sound starts muted. During playback **M** toggles sound, **Q** cycles quality and **V** changes speed. Use the eye button or **H** to hide the graph and other controls. Pause or resume from the top right, and use the eye or **H** again to restore the full controls.
@@ -63,6 +67,7 @@ node test-fullscreen.mjs
 ./test-mac --render
 npm install --prefix .tools --no-audit --no-fund playwright-core@1.58.2
 node test-browser.mjs
+node test-install.mjs
 ```
 
-Use a recent Node release. The first test drives the compiled WebAssembly module. The second exercises rotation and fullscreen events with a simulated browser. The Mac suite runs the existing Bellworks tests with the lab codec in a temporary fixture folder and optionally checks decal orientation in Metal. The browser test opens installed Chrome with a disposable profile and its own loopback port. It exercises picking and control alignment at MacBook and landscape phone sizes, grouped moves, numeric settings, undo, OBJ and script imports, a decal, save/open, draft recovery, jump diagnostics, timed releases, hidden controls, scrubbing, replay and Classic.
+Use a recent Node release. The first test drives the compiled WebAssembly module. The second exercises rotation and fullscreen events with a simulated browser. The Mac suite runs the existing Bellworks tests with the lab codec in a temporary fixture folder and optionally checks decal orientation in Metal. The browser test opens installed Chrome with a disposable profile and its own loopback port. It exercises touch placement, independent panels, per-field adjustments, picking and control alignment on desktop and in both phone orientations, grouped moves, numeric settings, undo, OBJ and script imports, a decal, save/open, draft recovery, jump diagnostics, timed releases, hidden controls, scrubbing, replay and Classic. The install test checks the manifest with Chrome and exercises the dialog, tap activation, simulated iPhone instructions and standalone launch without installing an app.

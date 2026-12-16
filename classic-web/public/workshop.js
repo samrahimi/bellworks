@@ -1,6 +1,9 @@
 // Only presentation lives here. The Mac editor supplies the hit boxes, visible
 // actions, geometry, parameter values and enabled states for each configuration.
 const icons = {
+  fold:'M4 5v14M19 5l-7 7 7 7',
+  menu:'M3 6h18M3 12h18M3 18h18', up:'m5 15 7-7 7 7', down:'m5 9 7 7 7-7',
+  more:'M5 12h.1m6.9 0h.1m6.9 0h.1', base:'m2 10 10-6 10 6-10 6ZM2 14l10 6 10-6',
   New:'M12 4v16M4 12h16', Open:'M3 19V5h7l2 3h9v3M3 19l3-8h16l-3 8Z',
   Save:'M12 2v13m-5-5 5 5 5-5M4 14v6h16v-6',
   Undo:'M9 5 3 11l6 6M3 11h10q8 0 8 8', Redo:'m15 5 6 6-6 6m6-6h-10q-8 0-8 8',
@@ -32,13 +35,6 @@ function element(tag, cls, text) {
   if (text != null) e.textContent = text;
   return e;
 }
-function pos(el,x,y,w,h) {
-  Object.assign(el.style,{left:x+'px',top:y+'px',width:w?w+'px':'',height:h?h+'px':''});
-  // Shelf controls share the shelf's left edge. The inspector is below the scene.
-  if (x < 346) el.classList.add('dock-left');
-  else if (y >= 793) el.classList.add('dock-bottom');
-  return el;
-}
 function icon(name) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24');
@@ -50,12 +46,13 @@ function icon(name) {
   return svg;
 }
 
-export function workshop(gpu) {
+export function workshop(gpu,selectTool) {
   const root = $('#studio'), images = new Map();
   const title = $('main h1').cloneNode(true);
   title.append(element('em',null,'Studio'));
   function tile(b,t,s) {
     b.dataset.id = t.id;
+    b.setAttribute('aria-label',t.title);
     b.title = t.id === 'start' ? 'One start gate per table' : t.id === 'loop' ? 'Add a booster before the loop' :
       t.title + '  ·  ' + t.exit.map((v,i)=>'Δ'+'XYZ'[i]+' '+fmt(v)).join('   ');
     let preview = images.get(t.value);
@@ -77,8 +74,11 @@ export function workshop(gpu) {
   }
   function button(t,s) {
     const {name:n,value:v} = t;
-    const b = pos(element('button',t.h<47?'compact':''),t.x,t.y,t.w,t.h);
-    if (['Top','View','Help','Test','Setup','Count','Interval'].includes(n)) b.classList.add('dock-right');
+    const b = element('button');
+    b.type = 'button';
+    // The engine identifies a command by its original logical hit box.
+    b.dataset.x = t.x+t.w/2;
+    b.dataset.y = t.y+t.h/2;
     b.dataset.tool = n;
     b.dataset.value = v;
     if (n === 'Tile') { tile(b,t,s); return b; }
@@ -107,70 +107,273 @@ export function workshop(gpu) {
     if (selected[n]) b.classList.add('picked');
     b.disabled = !!disabled[n];
     if (glyph) b.append(icon(glyph));
-    if (labels[n]) b.append(labels[n]);
+    if (labels[n]) b.append(element('span',null,labels[n]));
+    const captions = {Top:'Top view',View:'Frame table',Help:'Building tips',Duplicate:'Duplicate',
+      Delete:'Delete',Guide:'Guide',Folder:'Load folder',Reload:'Reload'};
+    if (captions[n]) b.append(element('span','menu-caption',captions[n]));
     if (tip) b.title = tip;
     b.setAttribute('aria-label',labels[n] || tip?.split(' · ')[0] || n);
     return b;
   }
 
-  function display(s) {
-    const list = document.createDocumentFragment();
-    const add = (...args) => list.append(...args);
-    const shelf = element('div','panel shelf');
-    shelf.append(element('strong',null,'Parts'),element('div','tabs'),element('div','base','Base'));
-    if (s.pages<=1) shelf.append(element('span',null,s.count+' placed'));
-    for (const [k,label] of ['Width','Depth'].entries()) {
-      const d = element('div','dim',label);
-      d.style.left=(14+k*154)+'px';
-      d.append(element('b',null,s[label.toLowerCase()]));
-      shelf.append(d);
-    }
-    add(title,shelf);
-    if (s.tab === 3 && s.targets.filter(t=>t.name==='Tile').length<=2) {
-      const hint = element('div','library-tip');
-      hint.append(element('strong',null,'Custom parts'),'Import an OBJ or load a folder with part.json or part.bell. Open the guide for details.');
-      add(hint);
-    }
-    if (s.piece) {
-      const p = s.piece;
-      const heading = s.multiple && !s.placing ? (s.group?'Group · '+p.selection:p.selection+' selected') : p.name;
-      const info = pos(element('div','piece-title'),p.left+7,808,171);
-      info.append(element('b',null,heading),element('small',null,'X '+fmt(p.x)+'　Z '+fmt(p.z)+'　'+p.dir+'°'));
-      add(pos(element('div','panel'),p.left,793,p.width,73),info);
-      for (const [k,param] of [{label:'Height',value:p.y},...p.params].entries()) {
-        const field = pos(element('div','field'),p.left+286+k*178,806,88);
-        field.append(element('span',null,param.label),element('b',null,fmt(param.value)));
-        add(field);
+  // Keep panel visibility in the browser. A test run, selection change or
+  // rotation must never reopen a panel the user deliberately put away.
+  const visible = {toolbar:true,parts:true,properties:true};
+  let state, menu='', slice=0, lastTab=-1, previousPage=0;
+  function control(glyph,label,caption='') {
+    const b=element('button');
+    b.type='button';
+    b.title=label;
+    b.setAttribute('aria-label',label);
+    if (glyph) b.append(icon(glyph));
+    if (caption) b.append(element('span',null,caption));
+    return b;
+  }
+  function fold(name) {
+    const open=visible[name];
+    const glyph={toolbar:['down','up'],parts:['Next','fold'],properties:['up','down']}[name][+open];
+    const b=control(glyph,(open?'Hide ':'Show ')+name,open?'':{toolbar:'Toolbar',parts:'Parts',properties:'Properties'}[name]);
+    b.className=open?'collapse':'restore';
+    b.dataset.panel=name;
+    b.setAttribute('aria-controls','studio-'+name);
+    b.setAttribute('aria-expanded',String(open));
+    return b;
+  }
+  function menuButton(name,glyph,label,caption) {
+    const b=control(glyph,label,caption);
+    b.dataset.menu=name;
+    b.setAttribute('aria-expanded',String(menu===name));
+    if (menu===name) b.classList.add('picked');
+    return b;
+  }
+  function group(cls,...children) {
+    const row=element('div',cls);
+    row.append(...children.filter(Boolean));
+    return row;
+  }
+  function popup(name,title,...content) {
+    const box=group('panel popover '+name, ...content);
+    const close=control('close','Close '+title);
+    close.dataset.close='';
+    box.prepend(group('popover-title',element('strong',null,title),close));
+    box.setAttribute('role','group');
+    box.setAttribute('aria-label',title);
+    return box;
+  }
+  function tool(name,value) {
+    const t=state.targets.find(t=>t.name===name && (value===undefined || t.value===value));
+    return t && button(t,state);
+  }
+  function stepper(name,label,value,step=1,edit) {
+    const center=edit || element('div');
+    center.classList.add('field');
+    center.append(element('span',null,label),element('b',null,fmt(value)));
+    const row=group('stepper',tool(name,-step),center,tool(name,step));
+    row.setAttribute('role','group');
+    row.setAttribute('aria-label',label);
+    return row;
+  }
+
+  function toolbar(layout) {
+    const bar=group('toolbar');
+    const {mini,compact}=layout;
+    if (compact) bar.append(menuButton('project','menu','Project menu'));
+    bar.append(title);
+    if (!compact) bar.append(group('cluster',tool('New'),tool('Open'),tool('Save')));
+    bar.append(group('cluster',tool('Undo'),tool('Redo')));
+    if (!compact) bar.append(group('cluster',tool('Example'),tool('Classic')));
+    if (!mini) bar.append(group('cluster',tool('Top'),tool('View'),!compact && tool('Help')));
+    const test=tool('Test');
+    if (mini) test.querySelector('span').textContent=state.marbles>1?'× '+state.marbles:'Test';
+    bar.append(group('cluster run-tools',test,tool('Setup')),fold('toolbar'));
+    return bar;
+  }
+  function shelfActions() {
+    return [
+      state.tab===3?menuButton('imports','Folder','Manage parts','Manage'):tool('Check'),
+      menuButton('base-settings','base','Base settings','Base')
+    ];
+  }
+  function projectMenu({mini,short}) {
+    const install=control('Save','Install Bellworks','Install Bellworks');
+    install.dataset.install='';
+    const list=group('menu-list',tool('New'),tool('Open'),tool('Save'),tool('Example'),tool('Classic'),
+      mini && tool('Top'),mini && tool('View'),tool('Help'),...(short?shelfActions():[]),install);
+    return popup('project','Bellworks Studio',list);
+  }
+
+  function baseControls() {
+    return group('base',group('dimensions',
+      stepper('Width','Width',state.width,2),stepper('Depth','Depth',state.depth,2)),
+      group('decal-row',tool('Decal'),tool('RemoveDecal')));
+  }
+  function shelf({small,short,pageSize}) {
+    const s=state;
+    const options=s.targets.filter(t=>t.name==='Tile');
+    // The engine pages the library in groups of eight. Smaller trays subdivide
+    // those groups so that a drag on a tile never competes with scrolling.
+    const chunks=Math.max(1,Math.ceil(options.length/pageSize));
+    if (lastTab!==s.tab) slice=0;
+    else if (previousPage!==s.page) slice=s.page<previousPage?chunks-1:0;
+    lastTab=s.tab;
+    previousPage=s.page;
+    slice=Math.min(slice,chunks-1);
+    const heading=group('shelf-title',element('strong',null,'Parts'),element('span','count',s.count+' placed'));
+    if (chunks>1 || s.pages>1) {
+      for (const direction of [-1,1]) {
+        const next=direction>0;
+        const b=control(next?'Next':'Prev',next?'Next parts':'Previous parts');
+        if (next?slice<chunks-1:slice>0) b.dataset.slice=direction;
+        else {
+          const original=tool(next?'Next':'Prev');
+          if (original) { heading.append(original); continue; }
+          b.disabled=true;
+        }
+        heading.append(b);
       }
+    }
+    heading.append(fold('parts'));
+    const tiles=group('tiles',...options.slice(slice*pageSize,(slice+1)*pageSize).map(t=>button(t,s)));
+    const rack=group('panel shelf',heading,group('tabs',...tabs.map((_,i)=>tool('Tab',i))),tiles);
+    const custom=s.tab===3;
+    if (custom && !small && options.length<=2) {
+      const hint=element('div','library-tip','Load a folder with part.json or part.bell, or import an OBJ.');
+      hint.prepend(element('strong',null,'Custom parts'));
+      tiles.append(hint);
+    }
+    const imports=()=>group('imports',tool('Import'),tool('Folder'),tool('Reload'),tool('Guide'));
+    if (small) {
+      if (!short) rack.append(group('shelf-actions',...shelfActions()));
     } else {
-      add(element('div','hint',!s.count?'Start with a gate, then click parts to extend the track.':s.outlet>=0?
-        'Click a part to extend the green outlet, or drag it anywhere.':'Select a piece to edit　·　Shift-click or Command-click to select more'));
+      rack.append(custom?imports():tool('Check'),group('base-title',element('strong',null,'Base')),baseControls());
     }
-    if (s.examples) add(pos(element('div','panel'),797,90,247,117));
-    if (s.setup) {
-      const panel = element('div','panel setup');
-      panel.append(element('h2',null,'Timed releases'));
-      for (const [k,v] of [['Marbles',s.marbles],['Interval',s.interval+' s']]) {
-        const row = element('div',null,k);
-        row.append(element('b',null,v)); panel.append(row);
+    return rack;
+  }
+
+  function inspector({narrow,room}) {
+    const s=state, p=s.piece;
+    if (!p) {
+      const tip=!s.count?'Add a start gate to begin.':s.outlet>=0?
+        'Tap a part to extend the green outlet or drag it onto the table.':
+        'Select a piece to edit';
+      return group('inspector empty',element('div','hint',tip),fold('properties'));
+    }
+    const heading=s.multiple && !s.placing ? (s.group?'Group · '+p.selection:p.selection+' selected') : p.name;
+    const info=group('piece-title',element('b',null,heading),
+      element('small',null,'X '+fmt(p.x)+'   Z '+fmt(p.z)+'   '+p.dir+'°'));
+    const fields=[{label:'Height',value:p.y},...p.params].map((param,k)=>
+      stepper(k?'Parameter':'Height',param.label,param.value,k||1,tool('SetValue',k)));
+    const more=menuButton('piece-actions','more','More piece actions');
+    const actions=tool('Cancel') || (narrow?more:group('cluster',tool('Swap'),tool('Group'),tool('Duplicate'),tool('Delete'),tool('Checkpoint')));
+    const fieldRow=group('fields',...fields);
+    const panel=group('panel inspector',info,tool('Rotate'),fieldRow,actions,fold('properties'));
+    if (narrow) {
+      panel.classList.add('stack');
+      if (room<476 && fields.length===3) {
+        fieldRow.classList.add('pair');
+        const checkpoint=tool('Checkpoint');
+        if (checkpoint) fieldRow.append(checkpoint);
       }
-      panel.append(element('p',null,s.minimum>1?'Mechanism reset needs at least '+s.minimum+' s':'Choose up to 8 marbles, then click Test run'));
-      add(panel);
     }
-    if (s.finding) {
+    return panel;
+  }
+  function overlays(layout) {
+    const s=state;
+    if (menu==='project' && layout.compact) return projectMenu(layout);
+    if (menu==='base-settings' && layout.small) return popup(menu,'Base',baseControls());
+    if (menu==='imports' && layout.small) return popup(menu,'Custom parts',group('menu-list',
+      tool('Import'),tool('Folder'),tool('Reload'),tool('Guide')));
+    if (menu==='piece-actions' && s.piece && layout.narrow) {
+      const items=group('menu-list',tool('Swap'),tool('Group'),tool('Duplicate'),tool('Delete'),
+        layout.room>=476 || s.piece.params.length<2 ? tool('Checkpoint') : null);
+      return popup(menu,s.piece.name,items);
+    }
+    if (s.setup && visible.toolbar) {
+      const panel=popup('setup','Timed releases',
+        group('settings',stepper('Count','Marbles',s.marbles),stepper('Interval','Interval (s)',s.interval)),
+        element('p',null,s.minimum>1?'Mechanism reset needs at least '+s.minimum+' s':'Choose up to 8 marbles, then start the run.'));
+      return panel;
+    }
+    if (s.examples && visible.toolbar) return popup('examples','Examples',
+      group('menu-list',tool('Starter'),tool('JumpDemo')));
+  }
+  function display(s) {
+    state=s;
+    if (!root.clientWidth || !root.clientHeight) return;
+    const width=root.clientWidth, height=root.clientHeight;
+    const tray=width<530 || (width<680 && height>width);
+    const small=width<1040 || height<672;
+    const compact=width<1250 || height<285, mini=width<550;
+    const short=height<285 || (tray && height<620);
+    const shelfWidth=tray ? width : small ? Math.min(242,Math.max(222,width*.265)) : Math.min(324,Math.max(300,width*.233));
+    const room=width-(visible.parts && !tray?shelfWidth+14:0);
+    const pageSize=tray ? (width<350?3:4) : height<345?2:height>=570?8:4;
+    const layout={small,short,compact,mini,narrow:room<1080,room,pageSize};
+    root.classList.toggle('small',small);
+    root.classList.toggle('tray',tray);
+    root.classList.toggle('compact',compact);
+    root.classList.toggle('mini',mini);
+    root.classList.toggle('short',short);
+    root.classList.toggle('icon-only',width<705);
+    root.classList.toggle('tiny',width<364);
+    root.classList.toggle('no-top',!visible.toolbar);
+    root.classList.toggle('no-parts',!visible.parts);
+    root.style.setProperty('--shelf',shelfWidth+'px');
+    root.style.setProperty('--tile-rows',tray?1:pageSize/2);
+    root.style.setProperty('--tile-columns',tray?pageSize:2);
+    const list=document.createDocumentFragment();
+    for (const [name,make] of [['toolbar',toolbar],['parts',shelf],['properties',inspector]]) {
+      const panel=visible[name]?make(layout):element('div');
+      panel.id='studio-'+name;
+      panel.hidden=!visible[name];
+      list.append(panel);
+      if (panel.hidden) list.append(fold(name));
+    }
+    const overlay=overlays(layout);
+    if (overlay) list.append(overlay);
+    if (s.finding && !overlay) {
       const f=s.finding;
-      const box=pos(element('div','panel finding'),595,93,716,58);
-      const id=element('strong',null,f.index+'/'+f.count);
-      id.style.color=f.ok?'var(--mint)':'var(--accent)';
-      if (f.count===1) box.style.paddingRight='68px';
-      box.append(id,element('span',null,f.message));
-      add(box);
+      const box=group('panel finding',element('strong',null,f.index+'/'+f.count),
+        element('span',null,f.message),tool('Finding',-1),tool('Finding',1),tool('Finding',0));
+      box.classList.toggle('ok',!!f.ok);
+      list.append(box);
     }
-    for (const t of s.targets) add(button(t,s));
-    if (s.hint) add(element('div','panel note',s.hint));
+    if (s.hint && !overlay && !s.finding) list.append(element('div','panel note',s.hint));
     root.replaceChildren(list);
   }
-  return {display,clear:()=>images.clear()};
+  new ResizeObserver(()=>{
+    if (state && !root.hidden) { menu=''; display(state); }
+  }).observe(root);
+  function dismiss() {
+    if (!menu) return false;
+    menu='';
+    display(state);
+    return true;
+  }
+  function activate(b) {
+    const data=b.dataset;
+    if (data.tool) {
+      if (!['Width','Depth','Decal','RemoveDecal'].includes(data.tool)) dismiss();
+      return false;
+    }
+    // The two native menus have their own toggles. Keep their open state
+    // in sync when closing one or switching to a browser-only menu.
+    if ((state.setup || state.examples) && ('close' in data || data.menu || data.panel==='toolbar'))
+      selectTool(tool(state.setup?'Setup':'Example'));
+    const focused=b.matches(':focus-visible');
+    if (data.menu) menu=menu===data.menu?'':data.menu;
+    else if (data.slice) slice+=Number(data.slice);
+    else {
+      menu='';
+      if (data.panel) visible[data.panel]=!visible[data.panel];
+      if ('install' in data) window.dispatchEvent(new Event('bellworks-install'));
+    }
+    display(state);
+    const selector=data.panel?'[data-panel="'+data.panel+'"]':data.menu?'[data-menu="'+data.menu+'"]':null;
+    if (selector && focused) root.querySelector(selector)?.focus({preventScroll:true});
+    return true;
+  }
+  return {display,activate,dismiss,clear:()=>images.clear()};
 }
 
 export function inputValue(spec,apply) {

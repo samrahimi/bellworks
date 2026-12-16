@@ -1,76 +1,204 @@
+/* The scene uses logical editor coordinates. Studio uses unscaled CSS pixels
+   inside the visible safe area, including in a standalone iPhone window. */
 #studio {
-  position:fixed; left:0; top:0; pointer-events:none;
-  width:calc(1600px + var(--extra-x)); height:calc(900px + var(--extra-y));
-  transform-origin:top left; transform:scale(var(--scale)); font:560 18px/1.2 system-ui,sans-serif;
-  color:#fff9ee; --muted:#bac8da; --mint:#78ecd2; --accent:#ffbf5c; --slate:#192638;
+  --pad:clamp(8px,1.8vmin,20px); --bar:48px; --gap:8px;
+  --below:calc(var(--bar) + var(--pad)); --beside:calc(var(--shelf) + 14px);
+  --muted:#bac8da; --mint:#78ecd2; --accent:#ffbf5c;
+  position:fixed; pointer-events:none; color:#fff9ee;
+  top:max(var(--pad),env(safe-area-inset-top));
+  right:max(var(--pad),env(safe-area-inset-right));
+  bottom:max(var(--pad),env(safe-area-inset-bottom));
+  left:max(var(--pad),env(safe-area-inset-left));
+  font:560 16px/1.2 system-ui,sans-serif; -webkit-text-size-adjust:100%; -webkit-user-select:none;
 }
-#studio::before {content:"";position:absolute;inset:0;background:linear-gradient(#080f1b,transparent 138px,transparent calc(100% - 138px),#070e19ed)}
-/* Keep the native 1600×900 target coordinates in layout. Move each group
-   visually to its edge, including its popovers and the inspector fields. */
-#studio > * {position:absolute; translate:calc(var(--extra-x) / 2) 0}
-#studio > :is(h1,.shelf,.library-tip,.dock-left) {
-  translate:min(calc(var(--extra-x) / 2),calc(env(safe-area-inset-left,0px) / var(--scale))) 0;
+#studio.small {--gap:5px; --bar:44px}
+#studio.no-top:not(.tray), #studio.no-top.no-parts {--below:0px}
+#studio.no-parts, #studio.tray {--beside:0px}
+#studio:not(.no-top)::before {
+  content:""; position:absolute; inset:-100px -100px auto;
+  height:205px; background:linear-gradient(#080f1b 45%,transparent);
 }
-#studio > :is(.setup,.dock-right) {
-  translate:max(calc(var(--extra-x) / 2),calc(var(--extra-x) - env(safe-area-inset-right,0px) / var(--scale))) 0;
-}
-#studio > :is(.hint,.dock-bottom) {translate:calc(var(--extra-x) / 2) var(--extra-y)}
-#studio h1 {left:31px; top:26px; font-size:30px; height:48px; gap:11px}
-#studio h1 em {font-size:24px; font-weight:520; font-style:normal; letter-spacing:-.5px; color:var(--accent)}
 #studio .panel, #telemetry, dialog#number, dialog#help {
-  border-radius:21px; background:#101a29f7; border:1px solid #ddebff30;
+  border-radius:18px; background:#101a29f7; border:1px solid #ddebff30;
   box-shadow:0 12px 28px #02091638,inset 0 1px #ffffff08;
 }
 #studio .panel {pointer-events:auto}
-#studio .shelf {left:20px;top:97px;width:326px;height:780px}
-#studio .shelf strong {position:absolute;left:18px;top:13px;font-size:24px}
-#studio .shelf span {position:absolute;right:17px;top:18px;font-size:17px;color:var(--muted)}
-#studio .shelf .tabs {position:absolute;left:12px;top:58px;width:300px;height:41px;border-radius:12px;background:#080f1a}
-#studio .shelf .base {position:absolute;left:16px;right:16px;top:631px;border-top:1px solid #cde3ff29;padding-top:14px;font-weight:660;font-size:21px}
-#studio .dim {top:683px; position:absolute; width:142px;display:grid;text-align:center;gap:15px;font-size:16px;color:var(--muted)}
-#studio .dim b {font-size:22px;color:#fff9e9}
-#studio button {background:#1c2a3e;border-color:#ffffff29;border-radius:14px;gap:9px;padding:0;font-size:18px;font-weight:610;box-shadow:inset 0 1px #ffffff05;touch-action:none;white-space:nowrap}
-#studio button:hover:not(:disabled) {background:#33485f;border-color:#deeafd70}
-#studio button:active {transform:none}
+#studio button {
+  background:#1c2a3e; border-color:#ffffff29; border-radius:12px;
+  font-size:16px; font-weight:610; gap:6px; padding:0; white-space:nowrap;
+  width:auto; min-width:44px; height:auto; min-height:44px;
+  box-shadow:inset 0 1px #ffffff05; touch-action:manipulation;
+}
+#studio button svg {height:21px; width:21px; pointer-events:none}
+#studio button:has(> span:not(.menu-caption)) {padding-inline:12px}
 #studio button:disabled {color:#8192a9; cursor:default}
-#studio button svg {width:21px;height:21px}
-#studio button.picked {color:var(--mint);background:#1a4549;border-color:#5de2c488}
-#studio button[data-tool=Tab] {background:none;border:0;font-size:16px;border-radius:11px;box-shadow:none}
+#studio button:active {transform:none}
+#studio button.picked {color:var(--mint); background:#1a4549; border-color:#5de2c488}
+#studio .menu-caption, html[data-installed=true] [data-install] {display:none}
+#studio .collapse, #studio .restore {color:#ccdaeb; border-radius:22px}
+#studio .restore {position:absolute; background:#101a29ed; box-shadow:0 3px 14px #0003}
+#studio .restore[data-panel=toolbar] {right:0; top:0}
+#studio .restore[data-panel=parts] {left:0; top:var(--below)}
+#studio .restore[data-panel=properties] {bottom:0; right:0}
+#studio .toolbar, #studio .cluster, #studio .shelf-title, #studio .popover-title,
+#studio .shelf .imports, #studio .decal-row, #studio .shelf-actions {
+  display:flex; align-items:center; gap:var(--gap);
+}
+#studio .toolbar {position:absolute; inset:0 0 auto; height:var(--bar); justify-content:space-between}
+#studio .toolbar button {height:var(--bar); min-width:var(--bar)}
+@media(max-width:1340px) {
+  #studio:not(.compact) .toolbar button:has(span) {padding-inline:8px}
+  #studio:not(.compact) .toolbar button:has(.menu-caption) {padding:0}
+}
+#studio h1 {font-size:clamp(23px,2vw,32px); gap:8px; white-space:nowrap; text-shadow:0 2px 8px #080f1b}
+#studio h1 em {font-size:.8em; font-weight:550; font-style:normal; letter-spacing:-.5px; color:var(--accent)}
+#studio.compact h1 {margin-right:auto}
+#studio.icon-only h1 {font-size:0; gap:0}
+#studio.icon-only h1 svg {width:34px; height:30px}
+#studio.tiny h1 {display:none}
+#studio button[data-tool=Test], dialog button.primary {
+  background:linear-gradient(#ffcd71,#ffb94e); color:#171c27; border:1px solid #ffe2a4;
+  font-weight:730; border-radius:28px; font-size:18px; box-shadow:0 3px #854d22;
+}
+#studio button[data-tool=Test] {padding-inline:18px}
+#studio.mini button[data-tool=Test] {font-size:16px; padding-inline:7px}
+#studio.tiny [data-tool=Test] svg {display:none}
+#studio.tiny button[data-tool=Test] {padding-inline:6px}
+
+/* Parts library. Keep the tile itself available for drag and drop. */
+#studio .shelf {
+  position:absolute; top:var(--below); left:0; width:var(--shelf);
+  height:min(800px,100% - var(--below)); display:grid;
+  grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto auto auto;
+  gap:var(--gap); padding:10px;
+}
+#studio.small .shelf {
+  height:min(625px,100% - var(--below)); padding:6px;
+  grid-template-rows:auto auto minmax(0,1fr) auto;
+}
+#studio.tray {--tray-height:236px}
+#studio.tray .shelf {height:var(--tray-height)}
+#studio.short .shelf {grid-template-rows:auto auto minmax(0,1fr)}
+#studio.short.tray {--tray-height:184px}
+#studio .shelf-title strong, #studio .popover-title strong {
+  font-size:19px; margin:0 auto 0 5px; letter-spacing:-.025em;
+}
+#studio .shelf-title .count {color:var(--muted); font-size:14px}
+#studio:not(.tray) .shelf-title:has(button:nth-of-type(2)) .count {display:none}
+#studio .tabs, #studio .tiles {display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--gap)}
+#studio .tabs {border-radius:12px; background:#080f1a; gap:0}
+#studio button[data-tool=Tab] {background:none; border:0; font-size:15px; padding:0; box-shadow:none}
+#studio.small:not(.tray) [data-tool=Tab] {font-size:13px; letter-spacing:-.03em}
 #studio button[data-tool=Tab].picked {background:#26484e}
-#studio button[data-tool=Tile] {background:var(--slate);border-radius:14px;display:flex;flex-direction:column;justify-content:start;padding:2px;gap:3px;overflow:hidden;font-size:16px}
-#studio button[data-tool=Tile] canvas {width:100%;height:76px;pointer-events:none;border-radius:11px 11px 4px 4px}
-#studio button[data-tool=Tile] span {display:block;width:100%;text-overflow:ellipsis;overflow:hidden;line-height:23px}
-#studio button[data-tool=Tile]:hover,#studio button[data-tool=Tile].picked {border-color:var(--mint);color:var(--mint);cursor:grab}
-#studio button[data-tool=Test], dialog button.primary {background:linear-gradient(#ffcd71,#ffb94e);color:#171c27;border:1px solid #ffe2a4;font-weight:730;border-radius:28px;font-size:21px;box-shadow:0 3px #854d22}
-#studio button[data-tool=Test]:hover,dialog button.primary:hover {background:#ffda90}
-#studio button.compact {font-size:16px;border-radius:11px}
-#studio button[data-tool=SetValue] {color:transparent;background:none;border:none;box-shadow:none}
-#studio button[data-tool=SetValue]:hover {background:#7aebda16}
-#studio button[data-tool=Delete]:hover {background:#6e2d2a}
-#studio .field, #studio .piece-title {display:flex;align-items:center;flex-direction:column;gap:4px;font-weight:630;font-size:19px;line-height:1.14}
-#studio .field span, #studio .piece-title small {color:var(--muted);font-size:15px;font-weight:540}
-#studio .field b {color:var(--mint); font-variant-numeric:tabular-nums}
-#studio .piece-title b {width:100%;text-align:center;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
-#studio .hint {left:965px;transform:translateX(-50%);text-align:center;top:819px;font-size:19px;text-shadow:0 1px 5px #050810;white-space:nowrap}
-#studio .note {left:960px;transform:translateX(-50%);top:100px;max-width:990px;min-width:200px;width:max-content;padding:12px 20px;line-height:1.4;border-radius:14px;pointer-events:none;overflow-wrap:anywhere;text-align:center}
-#studio .finding {display:flex;align-items:center;gap:20px;padding-left:22px;padding-right:160px;font-size:17px}
-#studio .finding strong {font-variant-numeric:tabular-nums}
-#studio .setup {left:1166px;top:94px;width:404px;height:199px;padding:14px 21px}
-#studio .setup h2 {font-size:21px;margin:0 0 9px}
-#studio .setup div {display:flex;align-items:center;justify-content:space-between;height:52px;color:var(--muted)}
-#studio .setup b {margin-right:48px;width:105px;text-align:center;color:var(--mint);font-size:20px}
-#studio .setup p {margin:9px 0;text-align:center;font-size:16px}
-#studio .library-tip {top:465px;left:58px;width:249px;text-align:center;color:var(--muted);line-height:1.4;font-size:17px}
-#studio .library-tip strong {display:block;color:var(--mint);margin-bottom:10px;font-size:20px}
+#studio .tiles {grid-template-columns:repeat(var(--tile-columns),minmax(0,1fr)); grid-template-rows:repeat(var(--tile-rows),minmax(0,1fr))}
+#studio button[data-tool=Tile] {
+  background:#192638; display:flex; flex-direction:column; padding:2px;
+  overflow:hidden; font-size:15px; gap:2px; touch-action:none; cursor:grab;
+}
+#studio.small button[data-tool=Tile] {font-size:14px}
+#studio button[data-tool=Tile] canvas {
+  width:100%; flex:1; min-height:0; height:0; object-fit:contain;
+  pointer-events:none; border-radius:9px 9px 3px 3px;
+}
+#studio button[data-tool=Tile] span {width:100%; text-overflow:ellipsis; overflow:hidden; line-height:20px}
+#studio.tray button[data-tool=Tile] span {white-space:normal; line-height:16px; padding-bottom:2px}
+#studio .shelf-actions button, #studio .shelf .imports button:first-child, #studio [data-tool=Decal] {flex:1}
+#studio .shelf-actions button:has(span) {padding:0 6px; font-size:14px; gap:4px}
+#studio .shelf-actions button:first-child {flex:1.65}
+#studio .base-title {font-size:18px; padding-left:5px; border-top:1px solid #cde3ff29; padding-top:9px}
+#studio .base, #studio .settings {display:grid; gap:var(--gap)}
+#studio .dimensions {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--gap)}
+#studio .library-tip {grid-column:1/-1; grid-row:2/5; margin:auto; text-align:center; color:var(--muted); line-height:1.4}
+#studio .library-tip strong {display:block; color:var(--mint); margin-bottom:10px; font-size:20px}
+
+/* Each value and its two actions share one outline and one label. */
+#studio .stepper {
+  display:grid; grid-template-columns:44px minmax(44px,1fr) 44px; align-items:stretch;
+  border-radius:13px; background:#09121f; border:1px solid #53637a; overflow:hidden;
+}
+#studio .stepper button {padding:0; box-shadow:none; border:none; border-radius:0; background:#203148}
+#studio .stepper button.field {background:none}
+#studio .stepper button:focus-visible {outline-offset:-3px}
+#studio .field, #studio .piece-title {
+  display:flex; align-items:center; justify-content:center; flex-direction:column;
+  gap:2px; font-size:17px; line-height:1.15; font-variant-numeric:tabular-nums;
+}
+#studio .field span, #studio .piece-title small {color:var(--muted); font-size:13px; font-weight:540}
+#studio .field b {color:var(--mint)}
+#studio .inspector {
+  position:absolute; bottom:0; left:var(--beside); right:0; margin-inline:auto;
+  display:flex; justify-content:center; align-items:center; gap:10px;
+  padding:9px; width:fit-content; max-width:calc(100% - var(--beside));
+}
+#studio .piece-title {min-width:0; width:144px; gap:3px; text-align:center}
+#studio .piece-title :is(b,small) {width:100%; text-overflow:ellipsis; white-space:pre; overflow:hidden}
+#studio .fields {display:grid; grid-auto-columns:minmax(146px,1fr); grid-auto-flow:column; gap:12px}
+#studio .inspector .cluster button {padding-inline:9px; font-size:15px}
+#studio .inspector .cluster button:has(svg) {padding:0}
+#studio [data-tool=Delete] {color:#ff9985}
+#studio [data-menu=piece-actions] svg {stroke-width:4}
+#studio .inspector.stack {width:528px; padding:7px; gap:7px; flex-wrap:wrap}
+#studio .stack .piece-title {flex:1; text-align:left; align-items:start; margin-left:6px}
+#studio .stack .fields {flex-basis:100%; order:1; gap:10px; grid-auto-columns:minmax(0,1fr)}
+#studio .fields.pair {grid-template-columns:repeat(2,minmax(0,1fr)); grid-auto-flow:row; row-gap:7px}
+#studio .empty {padding:0; text-shadow:0 1px 5px #050810; text-align:center}
+#studio .empty .hint {background:#101a29db; padding:12px 16px; border-radius:20px; line-height:1.25; font-size:15px}
+#studio .popover {
+  position:absolute; z-index:2; top:var(--below); right:0; width:min(355px,100%);
+  max-height:calc(100% - var(--below)); overflow-y:auto; padding:10px;
+  background:#111d2e; box-shadow:0 16px 60px #020814a6;
+}
+#studio .popover-title {margin-bottom:10px}
+#studio .popover p {font-size:15px; color:var(--muted); margin:12px 4px 4px}
+#studio :is(.project,.imports,.base-settings).popover {left:0; right:auto}
+#studio .examples {left:0; margin-inline:auto}
+#studio .piece-actions {bottom:0; top:auto}
+#studio .menu-list {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px}
+#studio .menu-list button {font-size:15px; padding:0 4px}
+#studio .menu-list .menu-caption {display:inline}
+#studio .menu-list [data-install] {grid-column:1/-1; color:var(--mint)}
+#studio .finding, #studio .note {
+  position:absolute; top:var(--below); left:var(--beside); right:0; margin-inline:auto;
+  width:max-content; max-width:calc(100% - var(--beside)); padding:8px; gap:8px;
+  display:flex; align-items:center; line-height:1.35; font-size:15px;
+}
+#studio .finding strong {color:var(--accent)}
+#studio .finding span {min-width:0; overflow-wrap:anywhere}
+#studio .finding.ok strong {color:var(--mint)}
+#studio .note {padding:10px 16px; pointer-events:none; overflow-wrap:anywhere; text-align:center}
+#studio.tray:not(.no-parts) :is(.finding,.note) {top:calc(var(--below) + var(--tray-height) + 6px)}
+#studio.no-parts :is(.finding,.note), #studio.no-top:not(.tray) :is(.finding,.note) {top:calc(var(--below) + 50px)}
+#studio.no-top.no-parts :is(.finding,.note) {top:50px}
+#studio:not([hidden]):has(.popover, .finding) ~ #fullscreen-prompt {display:none}
+@media (max-width:680px) {
+  #studio:not(.tray) ~ #fullscreen-prompt {left:auto; right:var(--right); transform:none}
+}
+@media (max-height:480px) and (min-width:560px) {
+  #studio .project {width:min(520px,100%)}
+  #studio .project .menu-list {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (hover:hover) {
+  #studio button:hover:not(:disabled) {background:#33485f; border-color:#deeafd70}
+  #studio button[data-tool=Tile]:hover {border-color:var(--mint); color:var(--mint)}
+  #studio button[data-tool=Delete]:hover {background:#6e2d2a}
+  #studio button[data-tool=Test]:hover,dialog button.primary:hover {background:#ffda90}
+}
+#studio button:active:not(:disabled) {background:#415a72}
 dialog#number,dialog#help {color:#f8f6ef; width:min(470px,94vw);padding:24px;font-size:15px;font-weight:460;line-height:1.5;user-select:text}
 dialog#help {width:min(590px,94vw)}
+dialog#help, dialog#number {
+  max-width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+#help form {display:flex; flex-wrap:wrap; gap:8px}
+#help form [data-install] {margin-left:auto}
 dialog::backdrop {background:#030814a6}
 dialog h2 {margin:0;font-size:22px}
 dialog p {color:#cdd6e6}
 dialog kbd {display:inline-grid;vertical-align:baseline;font:600 13px system-ui;height:1.45em;color:white;background:#233246;border-color:#456178}
-dialog#number footer {position:static;padding:0;justify-content:flex-end;gap:8px;margin-top:20px;background:none}
+dialog#number footer {position:static;flex-direction:row;padding:0;justify-content:flex-end;gap:8px;margin-top:20px;background:none}
 #number input {width:100%;font:550 18px system-ui;border-radius:10px;background:#09111e;border:1px solid #4a6b7a;padding:10px;color:white;outline-color:#7bedd3}
-#number button,#help button {width:auto;height:40px;padding:0 18px;font-size:15px}
+#number button,#help button {width:auto;min-height:44px;padding:0 16px;font-size:16px}
 #back,#replay {width:auto;padding-inline:1em;gap:.4em}
 #telemetry {position:absolute;bottom:14vmin;left:50%;transform:translateX(-50%);padding:11px 16px;display:flex;gap:18px;align-items:center;pointer-events:auto;font-size:clamp(12px,1.8vmin,16px)}
 #replay {height:2.7em;white-space:nowrap}

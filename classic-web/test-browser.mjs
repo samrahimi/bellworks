@@ -11,18 +11,25 @@ const errors = [];
 try {
   const [address] = await once(server.stdout,'data');
   const url = String(address).match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
-  browser = await chromium.launch({channel:'chrome',headless:false,args:['--mute-audio']});
-  page = await browser.newPage({viewport:{width:1440,height:810},acceptDownloads:true});
-  page.on('requestfailed',r=>errors.push(r.url()+' '+r.failure().errorText));
-  page.on('pageerror',e=>errors.push(e.message));
-  page.on('console',m=>{ if (m.type()==='error') errors.push(m.text()); });
-  page.setDefaultTimeout(8000);
+  browser = await chromium.launch({channel:'chrome',headless:!process.env.HEADED,args:['--mute-audio']});
   const $ = s=>page.locator(s);
   const tool = (n,v)=>$('[data-tool="'+n+'"]'+(v==null?'':'[data-value="'+v+'"]'));
   const click = (n,v)=>tool(n,v).click();
   const select = id=>$('[data-id="'+id+'"]').click();
-  const board = ()=>$('.shelf span').first().textContent();
+  const board = ()=>$('.shelf .count').textContent();
   const press = k=>page.keyboard.press(k);
+  async function openWorkshop(options) {
+    page = await browser.newPage({acceptDownloads:true,...options});
+    page.on('requestfailed',r=>errors.push(r.url()+' '+r.failure().errorText));
+    page.on('pageerror',e=>errors.push(e.message));
+    page.on('console',m=>{ if (m.type()==='error') errors.push(m.text()); });
+    page.setDefaultTimeout(8000);
+    await page.addInitScript(()=>sessionStorage.setItem('bellworks-install-dismissed','1'));
+    await page.goto(url, {waitUntil:'domcontentloaded'});
+    await tool('Test').waitFor({state:'visible',timeout:15000});
+    await $('#startup').waitFor({state:'hidden',timeout:15000});
+    assert.equal(await board(),'19 placed');
+  }
   async function preview(name) {
     if (process.argv.includes('--screenshots')) await page.screenshot({path:'.tools/'+name+'.png'});
   }
@@ -39,10 +46,7 @@ try {
   const project = obj=>file(()=>click('Open'), {name:'Roundtrip.bellworks',
       mimeType:'application/json',buffer:Buffer.from(JSON.stringify(obj))});
 
-  await page.goto(url, {waitUntil:'domcontentloaded'});
-  await tool('New').waitFor({state:'visible',timeout:15000});
-  await $('#startup').waitFor({state:'hidden',timeout:15000});
-  assert.equal(await board(),'19 placed');
+  await openWorkshop({viewport:{width:1440,height:810}});
   await click('New');
   await select('start');
   await select('straight');
@@ -65,25 +69,36 @@ try {
   const original = page.viewportSize();
   async function resize({width,height}) {
     await page.setViewportSize({width,height});
-    const scale = Math.min(width/1600,height/900);
-    await page.waitForFunction(s => Math.abs(
-      document.querySelector('.shelf').getBoundingClientRect().width - 326*s) < 2, scale);
-    return scale;
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  }
+  const panels = ['toolbar','parts','properties'];
+  const togglePanel = name=>$('[data-panel="'+name+'"]');
+  async function checkLayout() {
+    const {width,height}=page.viewportSize();
+    const inside = r=>r && r.x>=0 && r.y>=0 && r.x+r.width<=width+.5 && r.y+r.height<=height+.5;
+    for (const name of panels) {
+      const panel = await $('#studio-'+name).boundingBox();
+      assert(inside(panel),name+' outside '+width+'×'+height);
+      if (name==='toolbar') assert(panel.y<=24, 'Top gutter at '+width);
+      if (name==='parts') assert(panel.x<=24, 'Parts gutter at '+width);
+      assert(inside(await togglePanel(name).boundingBox()),name+' toggle outside '+width+'×'+height);
+    }
+    const bad = await $('#studio button:visible').evaluateAll(buttons=>buttons.filter(b=>{
+      const r=b.getBoundingClientRect(), bounds=document.querySelector('#studio').getBoundingClientRect();
+      return r.width<44 || r.height<44 || r.left<bounds.left-.5 || r.right>bounds.right+.5 ||
+        r.top<bounds.top-.5 || r.bottom>bounds.bottom+.5 ||
+        !b.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    }).map(b=>b.outerHTML.slice(0,100)));
+    assert.deepEqual(bad,[],'Undersized, clipped or obstructed controls at '+width+'×'+height);
+    await preview('studio-'+width);
   }
   for (const [width,height] of [[1512,982],[852,393]]) {
-    const scale = await resize({width,height});
-    const shelf = await $('.shelf').boundingBox();
-    const logo = await $('#studio h1').boundingBox();
-    assert(Math.abs(shelf.x/scale-20) < 6, 'Parts gutter at '+width);
-    assert(logo.x/scale > 12 && logo.x/scale < 45, 'Logo gutter at '+width);
-    for (const control of [logo,await tool('New').boundingBox(),await tool('Test').boundingBox()]) {
-      assert(Math.abs(control.y/scale-25) < 10, 'Top gutter at '+width);
-    }
-    await preview('studio-'+width);
+    await resize({width,height});
+    await checkLayout();
     await select('straight');
     assert.equal(await board(),'4 placed');
     // Pick the same three-unit rail as the Shift-click below, not the new rail.
-    const ratio = scale/(original.width/1600);
+    const ratio = Math.min(width/original.width,height/original.height);
     await page.mouse.click(width/2+(645-original.width/2)*ratio,height/2+(174-original.height/2)*ratio);
     await click('SetValue',1);
     await $('#number').waitFor();
@@ -204,8 +219,79 @@ try {
   assert.equal(await board(),'19 placed');
   await press('Space');
   await $('#telemetry').waitFor();
-  assert.deepEqual(errors,[]);
   console.log('Jump prediction, timed marbles, graph, replay and Classic passed.');
+
+  // Exercise touch input in a fresh profile, with a selected rail in both orientations.
+  await page.close();
+  await openWorkshop({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+  if (await tool('New').isHidden()) await $('[data-menu=project]').tap();
+  await tool('New').tap();
+  await $('.shelf [data-id=start]').tap();
+  await $('.shelf [data-id=straight]').tap();
+  assert.equal(await board(),'2 placed');
+
+  await $('[data-slice="1"]').tap();
+  assert(await $('[data-id=straight]').isHidden());
+  await $('[data-slice="-1"]').tap();
+  await $('[data-menu=base-settings]').tap();
+  await tool('Width',2).tap();
+  await tool('Width',-2).tap();
+  await $('.base-settings [data-close]').tap();
+  await tool('Setup').tap();
+  await $('.setup [data-close]').tap();
+  assert(await $('.setup').isHidden());
+  await $('[data-menu=piece-actions]').tap();
+  await $('.piece-actions [data-close]').tap();
+  async function checkPanels() {
+    const contents = {toolbar:tool('Test'),parts:$('.shelf [data-id=straight]'),properties:tool('SetValue',0)};
+    const hidden = new Set();
+    for (const name of ['toolbar','parts','properties','parts','properties','toolbar']) {
+      await togglePanel(name).tap();
+      if (hidden.has(name)) hidden.delete(name);
+      else hidden.add(name);
+      for (const p of panels) {
+        assert(await togglePanel(p).isVisible(),p+' toggle hidden after toggling '+name);
+        assert.equal(await togglePanel(p).getAttribute('aria-expanded'),String(!hidden.has(p)));
+        assert.equal(await contents[p].isHidden(),hidden.has(p),p+' visibility after toggling '+name);
+      }
+    }
+  }
+  async function checkSteppers() {
+    const fields = $('#studio-properties .stepper:has([data-tool=SetValue])');
+    const values = async ()=>(await fields.allTextContents()).map(s=>Number(s.match(/-?\d+(?:\.\d+)?/)[0]));
+    const initial = await values();
+    assert.equal(initial.length,3);
+    for (const [i,label] of ['Height','Length','Rise'].entries()) {
+      const group = fields.nth(i);
+      const action = i ? 'Parameter' : 'Height';
+      assert.equal(await group.locator('[data-tool=SetValue]').getAttribute('data-value'),String(i));
+      const plus = group.locator(tool(action,i||1));
+      const minus = group.locator(tool(action,-(i||1)));
+      const next = initial.slice();
+      next[i]+=.5;
+      await plus.tap();
+      assert.deepEqual(await values(),next,'Increase '+label);
+      await minus.tap();
+      assert.deepEqual(await values(),initial,'Decrease '+label);
+    }
+  }
+  for (const viewport of [{width:390,height:844},{width:852,height:393}]) {
+    await resize(viewport);
+    await checkLayout();
+    await checkPanels();
+    await checkSteppers();
+  }
+  for (const [width,height] of [[320,568],[568,320],[375,667],[667,375],[768,1024],[1280,720]]) {
+    await resize({width,height});
+    await checkLayout();
+  }
+  await resize({width:390,height:844});
+  await tool('Check').tap();
+  await $('.finding').waitFor();
+  for (const name of ['parts','toolbar','parts','toolbar']) await togglePanel(name).tap();
+  await tool('Finding',0).tap();
+  assert.deepEqual(errors,[]);
+  console.log('Touch placement, independent panels and paired steppers passed in portrait and landscape.');
 } catch (err) {
   console.error(errors);
   if (page && !page.isClosed()) {

@@ -4,15 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#101520">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Bellworks">
 <title>Bellworks Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
 <link rel="icon" href="bellworks.svg">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="workshop.css">
+<link rel="stylesheet" href="install.css">
+<script type="module" src="install.js"></script>
 </head>
 <body>
 <canvas id="scene" aria-label="Bellworks 3D marble run. Drag to orbit, scroll to zoom and right-drag to pan."></canvas>
 <div id="startup" role="status"><img src="bellworks.svg" alt="">Loading Bellworks…</div>
 <section id="studio" aria-label="Workshop" hidden></section>
+<dialog id="install-dialog" aria-labelledby="install-title" aria-describedby="install-copy">
+  <img src="icons/apple-touch-icon.png" width="76" height="76" alt="">
+  <div aria-live="polite">
+    <h2 id="install-title">Install Bellworks</h2>
+    <p id="install-copy"></p>
+    <ol id="install-steps" hidden></ol>
+  </div>
+  <div class="install-actions">
+    <button id="install-accept" autofocus>Install app</button>
+    <button id="install-dismiss">Continue in browser</button>
+  </div>
+</dialog>
 <dialog id="number">
   <form>
     <h2></h2>
@@ -23,13 +42,14 @@
 </dialog>
 <dialog id="help">
   <h2>Build a marble run</h2>
-  <p>Choose <b>New</b> and click <b>Start gate</b>. Click parts to extend the green outlet, or drag them onto the table. Hold <kbd>X</kbd> to skip snapping. Finish with a bell or dominoes.</p>
-  <p>Drag empty space to orbit, right-drag to pan and scroll to zoom. Press <kbd>T</kbd> for top view or <kbd>C</kbd> to frame the table.</p>
-  <p>Select a part to change its dimensions. Click a number to type a value. Rotate with <kbd>Q</kbd> or <kbd>E</kbd>. Raise or lower the track with <kbd>]</kbd> or <kbd>[</kbd>. Use <kbd>Z</kbd> to undo, <kbd>Y</kbd> to redo.</p>
+  <p>Use the arrows on the toolbar, Parts and properties to hide each panel. Tap its name to bring it back. On smaller screens, open the top left menu for project tools.</p>
+  <p>Choose <b>New</b> and select <b>Start gate</b>. Tap parts to extend the green outlet, or drag them onto the table. Hold <kbd>X</kbd> to skip snapping. Finish with a bell or dominoes.</p>
+  <p>Drag empty space to orbit, right-drag to pan and pinch or scroll to zoom. Press <kbd>T</kbd> for top view or <kbd>C</kbd> to frame the table.</p>
+  <p>Select a part to change its dimensions. Tap a number to type a value. Rotate with <kbd>Q</kbd> or <kbd>E</kbd>. Raise or lower the track with <kbd>]</kbd> or <kbd>[</kbd>. Use <kbd>Z</kbd> to undo, <kbd>Y</kbd> to redo.</p>
   <p>Shift-click or Command-click to select more pieces. Press <kbd>G</kbd> to group or ungroup. Duplicate a section, then press <kbd>V</kbd> to place another copy.</p>
   <p>Use <kbd>K</kbd> to check the track and preview jumps. Set timed releases beside <b>Test run</b>. Press Space to test or pause, <kbd>F</kbd> to follow and <kbd>P</kbd> to start at the selection or replay. Drag the speed graph to seek. Click the eye or press <kbd>H</kbd> to hide or show controls. Press <kbd>B</kbd> to return.</p>
   <p>Changes save in this browser. <b>Save</b> downloads a .bellworks project. Add its custom parts to the receiving library before opening it elsewhere.</p>
-  <form method="dialog"><button class="primary">Got it</button></form>
+  <form method="dialog"><button class="primary">Got it</button><button type="button" data-install>Install Bellworks</button></form>
 </dialog>
 <main hidden>
   <header>
