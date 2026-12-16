@@ -28,7 +28,7 @@ dialog.custom-part {
 .custom-part .pair {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px}
 .custom-part canvas {position:static; margin-top:5px; width:100%; height:auto; background:#0b1a29; border-radius:9px; cursor:default}
 .custom-part input,.custom-part textarea,.custom-part select {
-  display:block; color:inherit; font:inherit; padding:.55em .7em;
+  display:block; color:inherit; font:inherit; font-size:16px; min-height:44px; padding:.55em .7em;
   border:1px solid #586981; background:#101a28; border-radius:8px; width:100%; margin-top:5px;
 }
 .custom-part textarea {font-family:ui-monospace,monospace; resize:vertical}
@@ -36,7 +36,7 @@ dialog.custom-part {
 .custom-part output.error {color:#ff9289}
 .custom-part .actions {display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px}
 .custom-part .actions a {margin-right:auto}
-.custom-part button {padding:10px 17px; font:650 15px system-ui; height:auto; width:auto; border:1px solid #758090; border-radius:24px; background:#263649; color:#fff9ed; cursor:pointer}
+.custom-part button {padding:10px 17px; font:650 15px system-ui; height:auto; min-height:44px; width:auto; border:1px solid #758090; border-radius:24px; background:#263649; color:#fff9ed; cursor:pointer}
 .custom-part button[type=submit] {background:var(--accent); border-color:var(--accent); color:#162335}
 .custom-part button:disabled {opacity:.45; cursor:default}
 .custom-part button:hover {filter:brightness(1.18)}
