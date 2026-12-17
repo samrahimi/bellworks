@@ -1,6 +1,6 @@
-// These are ordinary Workshop projects. The input switches set the slope of
-// the rails, then the simulator decides which receptors fire and bells ring.
-export function circuit(id, bits, chance = .65) {
+// These are ordinary Workshop projects. The input switches set the input
+// rails, then the simulator decides which receptors fire and bells ring.
+export function circuit(id, bits, chance = .65, threshold = 50) {
   const pieces = [];
   function put(id, x, y, z, dir = 0, settings) {
     const p = {id, x, y, z, dir};
@@ -8,6 +8,19 @@ export function circuit(id, bits, chance = .65) {
     pieces.push(p);
   }
   const project = {version:2, width:18, depth:8, marbles:1, interval:1.5, pieces};
+  if (id === 'accumulator') {
+    // A closed input replaces a three-unit rail with a pulse absorber. Both
+    // gates still release, and the same shared device handles every pattern.
+    project.marbles = 2;
+    for (const z of [-1.5, 1.5]) put('start', -7.5, 3.25, z);
+    for (const [i,z] of [-1.5, 1.5].entries()) {
+      if (bits[i]) put('straight', -5.5, 2.75, z, 0, {length:3});
+      else put('synapse', -5.5, 2.75, z, 0, {threshold:120});
+    }
+    put('accumulator', -2.5, 2.75, -1.5, 0, {threshold});
+    put('bell', 3.5, 2.75, 0);
+    return project;
+  }
   if (id === 'branch') {
     project.marbles = 8;
     put('start', -7.5, 3.25, 0);

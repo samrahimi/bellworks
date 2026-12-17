@@ -48,6 +48,10 @@
     <section id="switches">
       <h2>Inputs</h2><div id="bits"></div>
     </section>
+    <section id="integration" hidden>
+      <label for="threshold">Firing threshold <span id="limit"></span></label>
+      <input id="threshold" type="range" min="0" max="120" step="1" value="50">
+    </section>
     <section id="probability" hidden>
       <h2>Route probability</h2>
       <label for="weight"><span id="left"></span><span id="right"></span></label>
@@ -56,6 +60,7 @@
     <section>
       <h2>Synapse activity</h2>
       <div id="hits"></div>
+      <p id="sum" hidden></p>
     </section>
     <section id="table">
       <h2>Truth table <span>Tap a row to run</span></h2>

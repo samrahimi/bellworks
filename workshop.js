@@ -53,7 +53,8 @@ export function workshop(gpu,selectTool) {
   function tile(b,t,s) {
     b.dataset.id = t.id;
     b.setAttribute('aria-label',t.title);
-    b.title = t.id === 'start' ? 'One start gate per table' : t.id === 'loop' ? 'Add a booster before the loop' :
+    b.title = t.id === 'start' ? 'Start gates take turns in placement order' : t.id === 'loop' ? 'Add a booster before the loop' :
+      t.id === 'accumulator' ? 'Two inlets, one synapse. Impacts add up until the sum exceeds the threshold.' :
       t.title + '  ·  ' + t.exit.map((v,i)=>'Δ'+'XYZ'[i]+' '+fmt(v)).join('   ');
     let preview = images.get(t.value);
     if (!preview) {
@@ -88,7 +89,7 @@ export function workshop(gpu,selectTool) {
       Group:s.group?'Ungroup':'Group',Checkpoint:'Start here',Cancel:'Cancel',Import:'Import OBJ'};
     const selected = {Tab:v===s.tab,Group:s.group,Check:s.finding,Setup:s.setup||s.marbles>1,Example:s.examples,Top:s.overhead};
     const disabled = {Undo:!s.undo,Redo:!s.redo,Group:!s.multiple,Prev:!s.page,Next:s.page>=s.pages-1,
-      Count:v<0?s.marbles<=1:s.marbles>=8,Interval:v<0?s.interval<=s.minimum:s.interval>=15,
+      Count:v<0?s.marbles<=Math.max(1,s.gates):s.marbles>=8,Interval:v<0?s.interval<=s.minimum:s.interval>=15,
       Width:v<0?s.width<=8:s.width>=64,Depth:v<0?s.depth<=8:s.depth>=64};
     let glyph = icons[n] ? n : '', tip = tips[n];
     if (n === 'RemoveDecal') glyph = 'close';
@@ -304,7 +305,8 @@ export function workshop(gpu,selectTool) {
     if (s.setup && visible.toolbar) {
       const panel=popup('setup','Timed releases',
         group('settings',stepper('Count','Marbles',s.marbles),stepper('Interval','Interval (s)',s.interval)),
-        element('p',null,s.minimum>1?'Mechanism reset needs at least '+s.minimum+' s':'Choose up to 8 marbles, then start the run.'));
+        element('p',null,s.gates>1?'The '+s.gates+' gates take turns in placement order.':
+          s.minimum>1?'Mechanism reset needs at least '+s.minimum+' s':'Choose up to 8 marbles, then start the run.'));
       return panel;
     }
     if (s.examples && visible.toolbar) return popup('examples','Examples',
@@ -396,7 +398,8 @@ export function inputValue(spec,apply) {
     spec.key==='threshold' ? 'Firing threshold (N)' : spec.label;
   modal.querySelector('p').textContent = 'Choose a value from '+fmt(spec.low)+' to '+fmt(spec.high)+' in steps of '+fmt(spec.step)+'.';
   if (chance) modal.querySelector('p').textContent = 'Choose 0 to 1 in steps of 0.01. The other path gets the remaining probability.';
-  if (spec.key==='threshold') modal.querySelector('p').textContent =
+  if (spec.key==='threshold') modal.querySelector('p').textContent = spec.accumulates ?
+    'Choose 0 to 120 newtons. Both inlets add to one stored total. When it exceeds this value, a new marble comes out and the total resets to zero.' :
     'Choose 0 to 120 newtons. Only hits above this force emit a new marble. The model uses a 1 kg marble and a 0.10 s stopping time.';
   Object.assign(field,{min:fmt(spec.low), max:fmt(spec.high), step:fmt(spec.step), value:fmt(spec.value)});
   modal.querySelector('button').onclick = ()=>modal.close();
@@ -426,7 +429,7 @@ export function graph(w, redraw) {
   $('#replay').onclick=()=>seek(0,true);
   return function update(test) {
     const ptr = test?w.telemetry():0;
-    const v = ptr && new Float32Array(w.memory.buffer,ptr,483);
+    const v = ptr && new Float32Array(w.memory.buffer,ptr,485);
     panel.hidden = !v || !v[0];
     if (panel.hidden) return;
     const [n,ball,total,speed,first,current,last,color] = v;
@@ -434,8 +437,10 @@ export function graph(w, redraw) {
     $('#ball').style.setProperty('--ball','#'+color.toString(16).padStart(6,'0'));
     const impact=w.impact();
     $('#velocity').textContent=speed.toFixed(2)+' u/s';
-    $('#impact').hidden=!impact;
-    if (impact) $('#impact').textContent=impact.toFixed(1)+' N';
+    const sum=v[483]>=0, hit=$('#impact');
+    hit.hidden=!sum&&!impact;
+    hit.title=sum?'Stored charge / threshold':'Last synapse impact';
+    if (!hit.hidden) hit.textContent=sum?'Σ '+v[483].toFixed(1)+' / '+v[484]+' N':impact.toFixed(1)+' N';
     $('#clock').textContent=(current/120).toFixed(2)+(current<last?' / '+(last/120).toFixed(2):'')+' s';
     fraction=(current-first)/Math.max(1,last-first);
     plot.setAttribute('aria-valuenow',Math.round(fraction*100));

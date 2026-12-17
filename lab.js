@@ -15,6 +15,14 @@ const guides={
       'Connect a booster to the turquoise arm and a pinwheel to the amber arm. Set the booster to 8.',
       'Put a Synapse set to 50 N and a bell on each arm. Set eight marbles in timed releases.']
   },
+  accumulator: {
+    type:'Two-input synapse', tab:'Sum',
+    intro:'A and B each deliver about 36.7 N, 1.5 seconds apart. One receptor stores the hits. When their sum exceeds the threshold, it releases a new marble and resets.',
+    steps:['Tap Start gate twice to place parallel gates three units apart. Set two releases, 1.5 seconds apart.',
+      'Add a three-unit straight rail to each gate. To switch an input off, replace its rail with a Synapse set to 120 N.',
+      'Add an Accumulator from Custom to join the rails. Add a bell to the single outlet.',
+      'Try 50 N to require both inputs, 30 N to fire on either hit, or 90 N to hold both hits.']
+  },
   and: {
     type:'Logic gate', tab:'AND',
     intro:'Both inputs must be on to ring the bell. Each 1 lowers a rail by one metre. One drop delivers about 52 N, just short of the 57 N threshold.',
@@ -60,7 +68,7 @@ async function start() {
   const gpu=await createRenderer(canvas,w,fail);
   await gpu.quality(matchMedia('(pointer:coarse)').matches?'Balanced':'High');
   const state=selection(new URLSearchParams(location.search)) || selection(new URLSearchParams('circuit=xor'));
-  let {id,bits,chance}=state;
+  let {id,bits,chance,threshold}=state;
   let previous, idle=0, markers=[], meters=[], lastRead=-1;
   const DONE=11;
   const redraw=()=>{idle=0;};
@@ -82,7 +90,7 @@ async function start() {
     for (let i=0;i<2**bits.length;++i) {
       const pattern=i.toString(2).padStart(bits.length,'0');
       const row=Array.from(pattern,Number);
-      const out=bridge.send(JSON.stringify(circuit(id,row)),w.bellOutput);
+      const out=bridge.send(JSON.stringify(circuit(id,row,chance,threshold)),w.bellOutput);
       if (out<0) throw Error('Circuit could not reach its output.');
       const b=button(pattern+' gives '+out,()=>{bits=row.slice(); launch();});
       b.dataset.bits=pattern;
@@ -107,6 +115,9 @@ async function start() {
     const fork=id==='branch';
     $('#switches').hidden=$('#table').hidden=$('#output').hidden=fork;
     $('#probability').hidden=$('#totals').hidden=!fork;
+    $('#integration').hidden=$('#sum').hidden=id!=='accumulator';
+    $('#threshold').value=threshold;
+    $('#limit').textContent=threshold+' N';
     $('#weight').value=Math.round(100*chance);
     setWeight();
     $('#bits').replaceChildren(...bits.map((_,i)=>{
@@ -121,6 +132,7 @@ async function start() {
     const query=new URLSearchParams({circuit:id});
     if(bits.length) query.set('in',bits.join(''));
     else query.set('left',Math.round(100*chance));
+    if(id==='accumulator') query.set('threshold',threshold);
     history.replaceState(null,'','?'+query);
     $('#edit').href='./?'+query;
     for (const [i,b] of Array.from($('#bits').children).entries()) {
@@ -130,13 +142,14 @@ async function start() {
     for(const b of $('#patterns').children) {
       b.classList.toggle('selected',b.dataset.bits===bits.join(''));
     }
-    const project=loadCircuit(w,bridge,{id,bits,chance});
-    const synapses=project.pieces.filter(p=>p.id==='synapse');
-    const names=id==='branch'?['Left','Right']:id==='xor'?['Hidden','Output']:['Receptor'];
+    const project=loadCircuit(w,bridge,{id,bits,chance,threshold});
+    const integrating=id==='accumulator';
+    const synapses=project.pieces.filter(p=>p.id===(integrating?'accumulator':'synapse'));
+    const names=integrating?['Charge']:id==='branch'?['Left','Right']:id==='xor'?['Hidden','Output']:['Receptor'];
     meters=synapses.map((p,i)=>{
       const row=document.createElement('div');
       row.className='hit';
-      row.style.setProperty('--limit',p.settings.threshold+'%');
+      row.style.setProperty('--limit',(p.settings.threshold/(integrating?1.2:1))+'%');
       row.innerHTML='<b>'+names[i]+'</b><span></span><small></small><div><i></i></div>';
       return row;
     });
@@ -148,12 +161,13 @@ async function start() {
       markers.push({el,x,y,z});
     }
     for(const [i,bit] of bits.entries()) {
-      const p=project.pieces[i+1];
-      pin('ABC'[i]+' · '+bit,p.x+1.25,p.y-bit/2,p.z,bit);
+      const p=project.pieces[i+(integrating?2:1)];
+      pin('ABC'[i]+' · '+bit,p.x+1.25,p.y+(integrating ? .5 : -bit/2),p.z,bit);
     }
     if(id==='branch') pin('Split',-2.5,3.25,0);
     for(const [i,p] of synapses.entries()) {
-      pin(p.settings.threshold+' N',p.x+(p.dir===2?-1.5:1.5),p.y+.5,p.z);
+      if (integrating) pin(threshold+' N',p.x+3.5,p.y+.5,p.z+1.5);
+      else pin(p.settings.threshold+' N',p.x+(p.dir===2?-1.5:1.5),p.y+.5,p.z);
     }
     $('#labels').replaceChildren(...markers.map(m=>m.el));
     w.startCircuit();
@@ -179,9 +193,20 @@ async function start() {
     write($('#run span'),done?'Run again':paused?'Resume':'Pause');
     $('#run').classList.toggle('running',!done&&!paused);
     const signal=JSON.parse(bridge.read(w.signalState()));
-    for(const [i,s] of signal.synapses.entries()) {
+    const integrating=id==='accumulator';
+    const sensors=integrating?signal.synapses.slice(-1):signal.synapses;
+    for(const [i,s] of sensors.entries()) {
       const m=meters[i];
       m.classList.toggle('active',s.fired);
+      if (integrating) {
+        write(m.querySelector('span'),s.charge.toFixed(1)+' / '+s.threshold+' N');
+        write(m.querySelector('small'),s.fired?'Fired':s.hits?'Stored':done?'No hit':'Waiting');
+        m.querySelector('i').style.width=Math.min(100,s.charge/1.2)+'%';
+        const hits=s.hits+' hit'+(s.hits===1?'':'s');
+        const pulses=s.fires+' pulse'+(s.fires===1?'':'s');
+        write($('#sum'),hits+' · '+s.total.toFixed(1)+' N '+(s.fired?'before reset':'stored')+' · '+pulses);
+        continue;
+      }
       write(m.querySelector('span'),(s.impact?s.impact.toFixed(1):'—')+' / '+s.threshold+' N');
       write(m.querySelector('small'),s.fired?'Fired':s.impact?'Absorbed':done?'No hit':'Waiting');
       m.querySelector('i').style.width=Math.min(100,s.impact)+'%';
@@ -223,6 +248,12 @@ async function start() {
     $('nav').append(a);
   }
   $('#counts').innerHTML='<span></span><span></span>';
+  $('#threshold').oninput=e=>{ $('#limit').textContent=e.target.value+' N'; };
+  $('#threshold').onchange=e=>{
+    threshold=Number(e.target.value);
+    truthTable();
+    launch();
+  };
   $('#weight').oninput=setWeight;
   $('#weight').onchange=launch;
   $('#restart').onclick=launch;
