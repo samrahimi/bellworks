@@ -1,6 +1,6 @@
 # Bellworks Workshop lab
 
-[Open Workshop](https://samrahimi.github.io/bellworks/) · [Watch Classic](https://samrahimi.github.io/bellworks/#classic)
+[Open Workshop](https://samrahimi.github.io/bellworks/) · [Try Circuits](https://samrahimi.github.io/bellworks/circuits.html) · [Watch Classic](https://samrahimi.github.io/bellworks/#classic)
 
 Run `./serve` here and open [Workshop](http://127.0.0.1:48627/) in desktop Chrome with graphics acceleration enabled. [Classic](http://127.0.0.1:48627/#classic) opens the original looping machine. The server binds to loopback and serves only `public/`. The included WebAssembly build runs offline. Use Ctrl-C to stop the server or `./serve 8080` to choose another port.
 
@@ -15,6 +15,24 @@ The first session opens an editable 19-piece run. Click a part to inspect it or 
 For a quick simulation check, choose **Examples → Six-unit jump**. Inspect the predicted arc, start **Test × 3**, press **F** to follow, drag across the speed graph and press **P** to replay. **Space** pauses or resumes and **B** returns to the editor. Sound starts muted. During playback **M** toggles sound, **Q** cycles quality and **V** changes speed. Use the eye button or **H** to hide the graph and other controls. Pause or resume from the top right, and use the eye or **H** again to restore the full controls.
 
 On touch devices, rotating from portrait to landscape requests fullscreen when the browser supports it. If the browser requires a tap, a short-lived button appears. Returning to portrait exits only an automatically entered fullscreen session. The fullscreen button during playback reflects the browser’s actual state. Browsers without element fullscreen keep the scene in the available viewport.
+
+## Circuits
+
+Choose **Examples → Logic gates & neural networks**. Tap an input or a truth-table row to rebuild and run that machine. Its URL keeps the selected inputs. **Edit in Studio** opens a separate copy with autosave disabled. Use **Save** there to keep your experiments as a normal project. The demos and Studio share the same 120 Hz simulation. A bell strike is a 1, and an absorbed input is a 0. The simulator computes the truth-table cells by running each input pattern.
+
+Both new parts are on the **Custom** shelf. They have built-in behavior in the web and Mac lab engines because an imported mesh or script only supplies a single guide. Open projects containing these parts in a lab build that supports them.
+
+- **Weighted branch** has two outlets. The turquoise arm turns left relative to the incoming marble and the amber arm turns right. Edit either chance from 0 to 1 in steps of 0.01. The other chance is its complement. Each visit gets a fresh draw. Scrubbing reuses those draws. Select the fork again to attach a piece to the other free arm, or drag directly to either outlet. Check track follows one sample through a random fork.
+- **Synapse** absorbs the incoming sphere. Its average stopping force is modeled as momentum divided by 0.10 s, using a 1 kg sphere. If the force is strictly greater than the threshold (0–120 N, default 25 N), the emitter produces a new sphere after 0.16 s with the same mass and speed, a fresh orientation and a different color. Equal or weaker hits end that signal.
+
+| Machine | Construction |
+| --- | --- |
+| [Branch](https://samrahimi.github.io/bellworks/circuits.html?circuit=branch) | Eight releases meet a weighted fork. A booster clears the 50 N receptor on the left. A pinwheel keeps the right impact below 50 N. |
+| [AND](https://samrahimi.github.io/bellworks/circuits.html?circuit=and) and [OR](https://samrahimi.github.io/bellworks/circuits.html?circuit=or) | Each 1 lowers a 2.5-unit rail by a metre. The two drops add kinetic energy. A threshold of 57 N needs both drops. At 44 N either one is enough. |
+| [Majority](https://samrahimi.github.io/bellworks/circuits.html?circuit=majority) | Three equally weighted inputs feed one threshold neuron. Two or more votes make it fire. |
+| [XOR](https://samrahimi.github.io/bellworks/circuits.html?circuit=xor) | The first layer computes OR. A booster normalizes each emitted pulse. The same two inputs feed the next layer with negative weights through matching uphill rails. One climb clears 65 N, two do not. |
+
+These are hand-set threshold networks. Vary a rail's rise to change its weight, or edit a receptor threshold to change which patterns get through.
 
 ## Where your work goes
 
@@ -37,6 +55,8 @@ open 'Bellworks Lab.app'
 Use Python 3 and, on Mac, the Xcode command line tools. The build reads the parent's cached StageKit revision from `../scripts/stagekit`, falling back to a sibling `music-videos/StageKit` checkout. Set `STAGEKIT_ROOT` to the directory containing `StageKit/` to override. The first build fetches the checksum-verified nlohmann JSON header. Web builds use Emscripten 4.0.23 in `.tools/emsdk` or an existing compiler specified by `EMXX`. The browser needs WebGPU, WebAssembly SIMD and exception handling.
 
 ## Shared source
+
+[stage.py](stage.py) copies the parent headers and Workshop sources to the ignored `.tools/shared/` directory. It applies [workshop.patch](workshop.patch) only to that copy. This keeps the lab's C++ parts, graph, rendering, impact model, replay and diagnostics identical across WebAssembly and Metal while leaving the main app untouched. Changes to the staged copy are overwritten by the next build. Update the patch when changing those shared features. The web demos use [circuits.js](public/circuits.js) to compose ordinary version 2 projects.
 
 | Change | Where it lives |
 | --- | --- |
@@ -63,11 +83,13 @@ The hosted site and the local preview have separate browser storage. Use Save an
 
 ```sh
 node test.mjs
+node test-circuits.mjs
 node test-fullscreen.mjs
 ./test-mac --render
 npm install --prefix .tools --no-audit --no-fund playwright-core@1.58.2
 node test-browser.mjs
+node test-circuits-browser.mjs
 node test-install.mjs
 ```
 
-Use a recent Node release. The first test drives the compiled WebAssembly module. The second exercises rotation and fullscreen events with a simulated browser. The Mac suite runs the existing Bellworks tests with the lab codec in a temporary fixture folder and optionally checks decal orientation in Metal. The browser test opens installed Chrome with a disposable profile and its own loopback port. It exercises touch placement, independent panels, per-field adjustments, picking and control alignment on desktop and in both phone orientations, grouped moves, numeric settings, undo, OBJ and script imports, a decal, save/open, draft recovery, jump diagnostics, timed releases, hidden controls, scrubbing, replay and Classic. The install test checks the manifest with Chrome and exercises the dialog, tap activation, simulated iPhone instructions and standalone launch without installing an app.
+Use a recent Node release. The first test drives the compiled WebAssembly module. The circuit tests exercise the probability endpoints, replay and all 20 input patterns. The fullscreen test simulates browser rotation. The Mac suite runs the existing Bellworks tests with the lab codec in a temporary fixture folder and optionally checks decal orientation in Metal. The browser test opens installed Chrome with a disposable profile and its own loopback port. It exercises touch placement, independent panels, per-field adjustments, picking and control alignment on desktop and in both phone orientations, grouped moves, numeric settings, undo, OBJ and script imports, a decal, save/open, draft recovery, jump diagnostics, timed releases, hidden controls, scrubbing, replay and Classic. The Circuits browser test runs the demos and checks that opening a project copy protects the original draft. Set `BELLWORKS_URL` to the published Studio root to repeat it on Pages. The install test checks the manifest with Chrome and exercises the dialog, tap activation, simulated iPhone instructions and standalone launch without installing an app.

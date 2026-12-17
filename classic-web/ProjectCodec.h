@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../workshop/Project.h"
+#include "workshop/Project.h"
 #include <nlohmann/json.hpp>
 #include <stdexcept>
 #include <string_view>

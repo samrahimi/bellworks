@@ -2,7 +2,7 @@
 from pathlib import Path
 import re, sys
 
-src, out = Path('..'), Path('.tools')
+src, out = Path('.tools/shared'), Path('.tools')
 ui = (src/'workshop/WorkshopUI.h').read_text()
 # This single contiguous section is already plain C++, inside an AppKit class.
 draw = ui[ui.index('    static constexpr unsigned colors'):ui.index('    static void lineText')]

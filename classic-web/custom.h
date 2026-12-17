@@ -1,6 +1,6 @@
 #pragma once
-#include "../workshop/Script.h"
-#include "../workshop/Wizard.h"
+#include "workshop/Script.h"
+#include "workshop/Wizard.h"
 #include <nlohmann/json.hpp>
 
 // StageKit's OBJ reader takes an in-memory stream in this build.

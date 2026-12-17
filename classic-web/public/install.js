@@ -113,7 +113,7 @@ window.addEventListener('bellworks-install', recommend);
 
 function onLaunch() {
   if (standalone()) return installed();
-  if (location.hash === '#classic' || window.top !== window) return;
+  if (location.hash === '#classic' || new URLSearchParams(location.search).has('circuit') || window.top !== window) return;
   try { if (sessionStorage.getItem(dismissed)) return; } catch { /* Private browsing. */ }
   // Let the app finish loading first so startup errors are never obscured.
   const startup = document.querySelector('#startup');

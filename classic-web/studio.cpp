@@ -44,7 +44,8 @@ Uniforms scene;
 
 WEB(allocate) void *allocate(unsigned n) { return std::malloc(n); }
 WEB(release) void release(void *p) { std::free(p); }
-WEB(init) void init() {
+WEB(init) void init(unsigned seed) {
+    game.seed = seed;
     game.sound.start();
     webmesh::init();
     game.layout.lib = builtins();
@@ -115,7 +116,7 @@ WEB(request) const char *request() {
 WEB(valueSpec) const char *valueSpec() {
     static string data;
     const auto &p = game.input;
-    data = Json{{"label",p.label},{"value",p.value},{"low",p.low},{"high",p.high},{"step",p.step}}.dump();
+    data = Json{{"key",p.key},{"label",p.label},{"value",p.value},{"low",p.low},{"high",p.high},{"step",p.step}}.dump();
     return data.c_str();
 }
 WEB(setValue) int setValue(double raw) {
@@ -165,7 +166,7 @@ WEB(studioState) const char *studioState() {
         auto panel = game.inspector();
         Json params = Json::array();
         for (auto &v : panel.params)
-            params.push_back({{"label",v.label},{"value",v.value},{"low",v.low},{"high",v.high}});
+            params.push_back({{"key",v.key},{"label",v.label},{"value",v.value},{"low",v.low},{"high",v.high}});
         state["piece"] = {{"name",p.part(layout.lib).name},{"x",p.p.x},{"y",p.p.y},{"z",p.p.z},
             {"dir",p.dir*90},{"type",p.type},{"left",panel.x},{"width",panel.width},
             {"selection",layout.selection().size()},{"params",params}};
@@ -196,7 +197,65 @@ WEB(telemetry) const float *telemetry() {
     data[4] = game.firstFrame();
     data[5] = game.tickIndex;
     data[6] = game.lastFrame();
-    data[7] = game.colors[game.tracked];
+    data[7] = game.marbleColor(game.tracked);
     for (int i=0; i<n; ++i) data[8+i] = v[size_t(i*(v.size()-1.)/max(1,n-1))];
     return data;
 }
+
+// Read the real mechanism clocks, including restored states after a seek.
+// A truth-table output is a bell strike, never a prediction from the inputs.
+WEB(signalState) const char *signalState() {
+    static string result;
+    int left = 0, right = 0;
+    bool output = false;
+    Json synapses = Json::array();
+    for (int i = 0; i < game.layout.count(); ++i) {
+        const auto &t = game.layout.plan.pieces[i].part(game.layout.lib);
+        if (t.kind == Kind::Synapse) {
+            Motion m = game.mechanism(i);
+            synapses.push_back({{"impact", m.impact}, {"fired", m.fired}, {"threshold", t.threshold}});
+        }
+        if (t.kind == Kind::Branch)
+            for (int j = 0; j < game.released(); ++j) {
+                const auto &m = game.marble(j).motion[i];
+                if (m.trigger >= 0) ++(m.right ? right : left);
+            }
+    }
+    for (int j = 0; j < game.released(); ++j)
+        if (game.marble(j).run.bellAge >= 0) output = true;
+    result = Json{{"synapses",synapses},{"left",left},{"right",right},{"output",output}}.dump();
+    return result.c_str();
+}
+
+// Evaluate a single-input-pattern machine without changing the live test,
+// consuming its route stream, or allocating any GPU objects.
+WEB(bellOutput) int bellOutput(const char *text) {
+    try {
+        const auto &lib = game.layout.lib;
+        auto plan = ProjectCodec::decode(Json::parse(text), lib);
+        if (!validate(plan, lib).empty()) return -1;
+        Play trial;
+        Foley silent;
+        trial.drop(plan, lib, silent);
+        for (int frame = 0; trial.run.running() && frame < 30 * Playback::hz; ++frame) {
+            trial.step(1.f / Playback::hz, plan, lib, silent);
+            if (trial.run.bellAge >= 0) return 1;
+        }
+        return trial.hidden && !trial.run.running() ? 0 : -1;
+    } catch (const std::exception &) {
+        return -1;
+    }
+}
+
+// Circuit previews are ordinary Workshop runs in their own page, with the
+// camera already at the fitted angle on the first frame.
+WEB(startCircuit) void startCircuit() {
+    game.switchTo(Mode::Test);
+    auto &o = game.orbit;
+    o.yaw = o.desiredYaw;
+    o.elevation = o.desiredPitch = .57f;
+    o.distance = o.desiredDistance;
+    o.aim = o.target;
+    timer.reset();
+}
+WEB(impact) float lastImpact() { return game.current().impact; }

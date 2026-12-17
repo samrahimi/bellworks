@@ -29,8 +29,8 @@ app = app[:start] + '''support = [NSBundle.mainBundle.bundlePath.stringByDeletin
 assert 'NSApplicationSupportDirectory' not in app
 Path('.tools/mac/App.mm').write_text(app.replace('game, "Bellworks",', 'game, "Bellworks Lab",'))
 PY
-"$dest/StageKit/compile" --mesh -arch arm64 -I.. -I.tools "$dest/App.mm" NativeProject.mm \
-    ../workshop/{Import,Decal,Wizard}.mm \
+"$dest/StageKit/compile" --mesh -arch arm64 -I.tools/shared -I.tools "$dest/App.mm" NativeProject.mm \
+    .tools/shared/workshop/{Import,Decal,Wizard}.mm \
     -framework UniformTypeIdentifiers -o "$contents/MacOS/Bellworks"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"

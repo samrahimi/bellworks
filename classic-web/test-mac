@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 compiler="$PWD/.tools/mac/StageKit/compile"
 if [[ ! -x "$compiler" || ! -f .tools/nlohmann/json.hpp ]]; then ./build mac; fi
+python3 stage.py
 fixture=$(mktemp -d "$PWD/.tools/checks.XXXXXXXX")
 trap 'python3 -c "import shutil, sys; shutil.rmtree(sys.argv[1])" "$fixture"' EXIT
 mkdir "$fixture/.build"
@@ -11,14 +12,15 @@ cp -R ../Parts ../Examples ../CUSTOM_PARTS.md ../Bellworks.jpg "$fixture/"
 check() {
   local name="$1"
   shift
-  "$compiler" -Wall -Wextra -Werror -arch arm64 -I.tools "$@" -o "$fixture/.build/$name"
+  "$compiler" -Wall -Wextra -Werror -arch arm64 -I.tools/shared -I.tools "$@" -o "$fixture/.build/$name"
   (cd "$fixture" && ".build/$name")
 }
 check classic ../check.cpp
-check play ../workshop/play_check.cpp
-check files --mesh NativeProject.mm ../workshop/{Import.mm,Decal.mm,files_check.cpp}
-check editor --mesh ../workshop/{Import.mm,editor_check.cpp}
-check decal --mesh ../workshop/{Decal.mm,decal_check.cpp}
-check diagnostics ../workshop/diagnostics_check.cpp
-check wizard --mesh ../workshop/{Import.mm,Wizard.mm,wizard_check.cpp} -framework UniformTypeIdentifiers
+check signals signals_check.cpp
+check play .tools/shared/workshop/play_check.cpp
+check files --mesh NativeProject.mm .tools/shared/workshop/{Import.mm,Decal.mm,files_check.cpp}
+check editor --mesh .tools/shared/workshop/{Import.mm,editor_check.cpp}
+check decal --mesh .tools/shared/workshop/{Decal.mm,decal_check.cpp}
+check diagnostics .tools/shared/workshop/diagnostics_check.cpp
+check wizard --mesh .tools/shared/workshop/{Import.mm,Wizard.mm,wizard_check.cpp} -framework UniformTypeIdentifiers
 if [[ "${1:-}" == --render ]]; then (cd "$fixture" && .build/decal --render); fi

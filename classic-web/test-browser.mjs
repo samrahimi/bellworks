@@ -99,7 +99,7 @@ try {
     assert.equal(await board(),'4 placed');
     // Pick the same three-unit rail as the Shift-click below, not the new rail.
     const ratio = Math.min(width/original.width,height/original.height);
-    await page.mouse.click(width/2+(645-original.width/2)*ratio,height/2+(174-original.height/2)*ratio);
+    await page.mouse.click(width/2+(645-original.width/2)*ratio,height/2+(211-original.height/2)*ratio);
     await click('SetValue',1);
     await $('#number').waitFor();
     assert.equal(await $('#number input').inputValue(),'3');
@@ -111,15 +111,15 @@ try {
   console.log('Workshop edge spacing, tile placement and picking passed at both aspect ratios.');
 
   // In top view, pick the two rails, group, drag four grid units and raise them.
-  await page.mouse.click(740,174);
+  await page.mouse.click(740,211);
   await page.keyboard.down('Shift');
-  await page.mouse.click(645,174);
+  await page.mouse.click(645,211);
   await page.keyboard.up('Shift');
   await press('g');
   await page.getByText('Group · 2',{exact:true}).waitFor();
-  await page.mouse.move(740,174);
+  await page.mouse.move(740,211);
   await page.mouse.down();
-  await page.mouse.move(740,322,{steps:12});
+  await page.mouse.move(740,359,{steps:12});
   await page.mouse.up();
   await press(']');
   const moved = await save();
