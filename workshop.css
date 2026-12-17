@@ -209,3 +209,18 @@ dialog#number footer {position:static;flex-direction:row;padding:0;justify-conte
 #plot {width:100%;height:26px;cursor:ew-resize;border-radius:6px;background:#060f19}
 @media(max-width:720px) {#back {padding-inline:.65em} #back svg {display:none} #telemetry {bottom:85px} .hints{display:none}}
 @media(max-width:535px) {main h1{display:none} header{justify-content:center} #telemetry {bottom:123px;gap:6px;padding:8px} .trace{width:56vw}}
+
+#studio .menu-list .circuits {
+  grid-column:1/-1; display:grid; place-items:center; min-height:46px; border-radius:12px;
+  color:var(--mint); font-size:15px; background:#1a4549; text-decoration:none;
+}
+#studio .menu-list .circuits:hover {background:#25555c}
+#studio .fields:has(.threshold) {grid-auto-columns:minmax(164px,1fr)}
+#studio .stack .fields:has(.threshold) {grid-template-columns:minmax(134px,1fr) minmax(142px,1.12fr)}
+#studio .threshold .field span {font-size:12px; letter-spacing:-.02em}
+#studio .threshold .field b {white-space:nowrap}
+#help a {color:#78ecd2}
+#impact {color:#ffcd71}
+@media(max-width:625px) {
+  #telemetry:has(#impact:not([hidden])) #clock {display:none}
+}

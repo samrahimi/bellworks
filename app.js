@@ -39,8 +39,17 @@ async function start() {
   const projects=createProjects(w,notify);
   const custom=createCustom(w,notify,()=>{ ui.clear(); lastState=''; invalidate(); });
   try { await custom.init(); } catch (e) { notify('Custom parts · '+e.message); }
-  w.starterPlan();
-  await projects.restore();
+  // A shared example is a scratch copy. Don't read or replace the owner's draft.
+  const query=new URLSearchParams(location.search);
+  const demos=query.has('circuit') && await import('./circuit-links.js');
+  const example=demos && demos.selection(query);
+  if (example) {
+    demos.loadCircuit(w,{send,read},example);
+    notify('Demo copy · Use Save to keep changes. Your usual draft is safe.');
+  } else {
+    w.starterPlan();
+    await projects.restore();
+  }
   if (location.hash === '#classic') {
     const button=JSON.parse(read(w.studioState())).targets.find(t=>t.name==='Classic');
     w.pointer(button.x+10,button.y+10);

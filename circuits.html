@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a1220">
+<title>Bellworks Circuits</title>
+<link rel="icon" href="bellworks.svg">
+<link rel="stylesheet" href="circuits.css">
+<script type="module" src="lab.js"></script>
+</head>
+<body>
+<header>
+  <a class="brand" href="./" title="Back to Bellworks Studio">
+    <svg viewBox="-25 -20 50 40" aria-hidden="true">
+      <path stroke="#ffbd55" stroke-width="4.2" d="M-21 13C-12 13 0 15 9 6C24-9 10-23-3-11C-15 0-9 15 20 15"/>
+      <circle cx="-14" cy="1" r="5.5" fill="#ff5e3c"/><circle cx="-15.7" cy="-.9" r="1.35" fill="currentColor"/>
+    </svg>Bellworks <em>Circuits</em>
+  </a>
+  <nav aria-label="Demonstrations"></nav>
+  <a id="edit" target="_blank" rel="noopener">Edit in Studio ↗</a>
+</header>
+<main>
+  <section id="stage" aria-label="Marble machine">
+    <canvas id="scene" aria-label="Live circuit. Drag to orbit and scroll or pinch to zoom."></canvas>
+    <div id="labels" aria-hidden="true"></div>
+    <div id="readout"><i></i><span id="phase"></span><time></time></div>
+    <div class="tools">
+      <button id="sound" title="Sound" aria-pressed="false" aria-label="Sound">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9h4l5-4v14l-5-4H3Z"/><path class="off" d="m16 10 5 5m0-5-5 5"/><path class="on" d="M16 9q3 3 0 6m3-9q5.5 6 0 12"/></svg>
+      </button>
+      <button id="fit" title="Reset view" aria-label="Reset view">
+        <svg viewBox="0 0 24 24"><path d="M4 9V4H9M15 4H20V9M4 15V20H9M20 15V20H15"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div id="transport">
+      <button id="restart" aria-label="Restart" title="Restart">
+        <svg viewBox="0 0 24 24"><path d="M3 4v6h6M4 9a9 9 0 1 1 0 7"/></svg>
+      </button>
+      <button id="run"><svg viewBox="0 0 24 24"><path class="pause" d="M8 5v14M16 5v14"/><path class="play" d="M6 3 21 12 6 21Z"/></svg><span>Run</span></button>
+      <button id="rate" title="Playback speed" aria-label="Playback speed">1×</button>
+    </div>
+    <div id="loading" role="status">Loading the machine…</div>
+  </section>
+  <aside>
+    <div class="heading"><div><small id="type"></small><h1></h1></div><div id="output" aria-live="polite"></div></div>
+    <p id="intro"></p>
+    <section id="switches">
+      <h2>Inputs</h2><div id="bits"></div>
+    </section>
+    <section id="probability" hidden>
+      <h2>Route probability</h2>
+      <label for="weight"><span id="left"></span><span id="right"></span></label>
+      <input id="weight" aria-label="Probability of taking the left branch" type="range" min="0" max="100" step="1" value="65">
+    </section>
+    <section>
+      <h2>Synapse activity</h2>
+      <div id="hits"></div>
+    </section>
+    <section id="table">
+      <h2>Truth table <span>Tap a row to run</span></h2>
+      <div id="patterns"></div>
+    </section>
+    <section id="totals" hidden>
+      <h2>Marbles routed</h2>
+      <div id="counts"></div>
+    </section>
+    <details>
+      <summary>How to build it</summary>
+      <ol></ol>
+      <p>Open a copy in Studio to change any part. Use Save to keep it. Your regular draft stays separate.</p>
+    </details>
+  </aside>
+</main>
+</body>
+</html>

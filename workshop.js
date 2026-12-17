@@ -69,7 +69,7 @@ export function workshop(gpu,selectTool) {
       }
       images.set(t.value,preview);
     }
-    b.append(preview,element('span',null,t.title));
+    b.append(preview,element('span',null,t.id==='branch'?'Branch':t.title));
     if (s.placing && s.piece.type === t.value) b.classList.add('picked');
   }
   function button(t,s) {
@@ -261,8 +261,14 @@ export function workshop(gpu,selectTool) {
     const heading=s.multiple && !s.placing ? (s.group?'Group · '+p.selection:p.selection+' selected') : p.name;
     const info=group('piece-title',element('b',null,heading),
       element('small',null,'X '+fmt(p.x)+'   Z '+fmt(p.z)+'   '+p.dir+'°'));
-    const fields=[{label:'Height',value:p.y},...p.params].map((param,k)=>
-      stepper(k?'Parameter':'Height',param.label,param.value,k||1,tool('SetValue',k)));
+    const fields=[{label:'Height',value:p.y},...p.params].map((param,k)=>{
+      const row=stepper(k?'Parameter':'Height',param.label,param.value,k||1,tool('SetValue',k));
+      if (param.key==='threshold') {
+        row.classList.add('threshold');
+        row.querySelector('b').append(' N');
+      }
+      return row;
+    });
     const more=menuButton('piece-actions','more','More piece actions');
     const actions=tool('Cancel') || (narrow?more:group('cluster',tool('Swap'),tool('Group'),tool('Duplicate'),tool('Delete'),tool('Checkpoint')));
     const fieldRow=group('fields',...fields);
@@ -276,6 +282,13 @@ export function workshop(gpu,selectTool) {
       }
     }
     return panel;
+  }
+  function circuitsLink() {
+    const a=element('a','circuits','Logic gates & neural networks ↗');
+    a.href='./circuits.html';
+    a.target='_blank';
+    a.rel='noopener';
+    return a;
   }
   function overlays(layout) {
     const s=state;
@@ -295,7 +308,7 @@ export function workshop(gpu,selectTool) {
       return panel;
     }
     if (s.examples && visible.toolbar) return popup('examples','Examples',
-      group('menu-list',tool('Starter'),tool('JumpDemo')));
+      group('menu-list',tool('Starter'),tool('JumpDemo'),circuitsLink()));
   }
   function display(s) {
     state=s;
@@ -378,8 +391,13 @@ export function workshop(gpu,selectTool) {
 
 export function inputValue(spec,apply) {
   const modal = $('#number'), field = modal.querySelector('input');
-  modal.querySelector('h2').textContent = spec.label;
+  const chance=spec.key==='leftChance'||spec.key==='rightChance';
+  modal.querySelector('h2').textContent = chance ? spec.label+' probability' :
+    spec.key==='threshold' ? 'Firing threshold (N)' : spec.label;
   modal.querySelector('p').textContent = 'Choose a value from '+fmt(spec.low)+' to '+fmt(spec.high)+' in steps of '+fmt(spec.step)+'.';
+  if (chance) modal.querySelector('p').textContent = 'Choose 0 to 1 in steps of 0.01. The other path gets the remaining probability.';
+  if (spec.key==='threshold') modal.querySelector('p').textContent =
+    'Choose 0 to 120 newtons. Only hits above this force emit a new marble. The model uses a 1 kg marble and a 0.10 s stopping time.';
   Object.assign(field,{min:fmt(spec.low), max:fmt(spec.high), step:fmt(spec.step), value:fmt(spec.value)});
   modal.querySelector('button').onclick = ()=>modal.close();
   modal.querySelector('form').onsubmit = e => {
@@ -414,7 +432,10 @@ export function graph(w, redraw) {
     const [n,ball,total,speed,first,current,last,color] = v;
     $('#ball').textContent='Ball '+ball+' / '+total;
     $('#ball').style.setProperty('--ball','#'+color.toString(16).padStart(6,'0'));
+    const impact=w.impact();
     $('#velocity').textContent=speed.toFixed(2)+' u/s';
+    $('#impact').hidden=!impact;
+    if (impact) $('#impact').textContent=impact.toFixed(1)+' N';
     $('#clock').textContent=(current/120).toFixed(2)+(current<last?' / '+(last/120).toFixed(2):'')+' s';
     fraction=(current-first)/Math.max(1,last-first);
     plot.setAttribute('aria-valuenow',Math.round(fraction*100));

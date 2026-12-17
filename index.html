@@ -48,7 +48,8 @@
   <p>Select a part to change its dimensions. Tap a number to type a value. Rotate with <kbd>Q</kbd> or <kbd>E</kbd>. Raise or lower the track with <kbd>]</kbd> or <kbd>[</kbd>. Use <kbd>Z</kbd> to undo, <kbd>Y</kbd> to redo.</p>
   <p>Shift-click or Command-click to select more pieces. Press <kbd>G</kbd> to group or ungroup. Duplicate a section, then press <kbd>V</kbd> to place another copy.</p>
   <p>Use <kbd>K</kbd> to check the track and preview jumps. Set timed releases beside <b>Test run</b>. Press Space to test or pause, <kbd>F</kbd> to follow and <kbd>P</kbd> to start at the selection or replay. Drag the speed graph to seek. Click the eye or press <kbd>H</kbd> to hide or show controls. Press <kbd>B</kbd> to return.</p>
-  <p>Changes save in this browser. <b>Save</b> downloads a .bellworks project. Add its custom parts to the receiving library before opening it elsewhere.</p>
+  <p>In <b>Custom</b>, set either side of a Weighted branch from 0 to 1. Left is turquoise and right is amber. A Synapse absorbs every hit and emits a new marble only above its threshold. Explore both in <a href="./circuits.html" target="_blank" rel="noopener">Circuits</a>.</p>
+  <p>Regular projects save in this browser. Demo copies stay separate. <b>Save</b> downloads a .bellworks project. Add its custom parts to the receiving library before opening it elsewhere.</p>
   <form method="dialog"><button class="primary">Got it</button><button type="button" data-install>Install Bellworks</button></form>
 </dialog>
 <main hidden>
@@ -87,7 +88,7 @@
   <section id="telemetry" hidden>
     <button id="replay" title="Replay (P)">↺ Replay</button>
     <div class="trace">
-      <div><span id="ball"></span><span id="velocity"></span><span id="clock"></span></div>
+      <div><span id="ball"></span><span id="velocity"></span><span id="impact" title="Last synapse impact" hidden></span><span id="clock"></span></div>
       <canvas id="plot" width="946" height="52" role="slider" tabindex="0" aria-label="Scrub the run"></canvas>
     </div>
   </section>

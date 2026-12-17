@@ -1,5 +1,5 @@
 // Standalone reactor, with no host file handles or environment variables.
-export async function loadEngine(bytes) {
+export async function loadEngine(bytes, seed=crypto.getRandomValues(new Uint32Array(1))[0]) {
   const {instance} = await WebAssembly.instantiate(bytes, {
     env: {emscripten_notify_memory_growth() {}},
     wasi_snapshot_preview1: {
@@ -14,6 +14,6 @@ export async function loadEngine(bytes) {
   });
   const engine = instance.exports;
   engine._initialize();
-  engine.init();
+  engine.init(seed);
   return engine;
 }
