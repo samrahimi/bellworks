@@ -101,6 +101,38 @@ try {
   assert.match(await $('#counts span').last().textContent(),/Right\s+0/);
   console.log('Playback controls and routing all eight marbles left passed.');
 
+  await $('nav [data-id=accumulator]').click();
+  assert.deepEqual(await $('#patterns b').allTextContents(),['0','0','0','1']);
+  await $('#sum').filter({hasText:'1 hit · 36.7 N stored · 0 pulses'}).waitFor();
+  await $('#sum').filter({hasText:'2 hits · 73.4 N before reset · 1 pulse'}).waitFor();
+  assert.equal(await $('#hits span').textContent(),'0.0 / 50 N');
+  await $('#output.high').waitFor();
+  await $('#threshold').press('End');
+  assert.deepEqual(await $('#patterns b').allTextContents(),['0','0','0','0']);
+  await $('#sum').filter({hasText:'2 hits · 73.4 N stored · 0 pulses'}).waitFor();
+  assert.equal(await $('#output').textContent(),'Bell 0');
+  const circuits=page;
+  await openTab('#edit');
+  await studioReady();
+  const integrator=await save();
+  assert.equal(integrator.marbles,2);
+  assert.equal(integrator.pieces.filter(p=>p.id==='start').length,2);
+  assert.equal(integrator.pieces.find(p=>p.id==='accumulator').settings.threshold,120);
+  await tool('New').click();
+  for(let i=0;i<2;i++) await $('.shelf [data-id=start]').click();
+  await tool('Tab',3).click();
+  await $('.shelf [data-id=accumulator]').click();
+  assert.equal(await $('.threshold b').textContent(),'50 N');
+  await setValue(1,60);
+  await tool('Tab',2).click();
+  await $('.shelf [data-id=bell]').click();
+  await tool('Check').click();
+  assert.match(await $('.finding').textContent(),/2 hits · fired 1× · 0.0 \/ 60 N stored/);
+  await page.close();
+  page=circuits;
+  await page.bringToFront();
+  console.log('Accumulator live storage, firing, reset, threshold, Studio placement and track check passed.');
+
   await $('nav [data-id=xor]').click();
   await $('#bits button').first().click();
   assert.equal(await $('#patterns .selected').getAttribute('data-bits'),'00');

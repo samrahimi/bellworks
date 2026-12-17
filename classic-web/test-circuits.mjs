@@ -75,3 +75,35 @@ for (const [id,table] of Object.entries({and:'0001', or:'0111', xor:'0110', majo
   }
   console.log(id,table,'passed. Impacts (N)',forces.join(', '));
 }
+
+// Test the actual drops, the independently simulated table and the stored
+// charge. A single open input can reach either socket but cannot fire at 50 N.
+for (const [threshold,table] of [[30,'0111'],[50,'0001'],[90,'0000']]) {
+  for (const [i,value] of Array.from(table).entries()) {
+    const bits=Array.from(i.toString(2).padStart(2,'0'),Number);
+    const project=circuit('accumulator',bits,.65,threshold);
+    const hits=bits[0]+bits[1];
+    assert.equal(send(JSON.stringify(project),w.bellOutput),Number(value));
+    start(project);
+    const {signal}=finish();
+    const device=signal.synapses.at(-1);
+    assert.equal(Number(signal.output),Number(value));
+    assert.equal(device.hits,hits);
+    assert.equal(device.fires,threshold===30?hits:Number(value));
+    assert.equal(device.threshold,threshold);
+    assert.equal(device.fired,value==='1');
+    assert.equal(Math.round(device.charge*10),device.fired?0:367*hits);
+    if (hits===2 && threshold===50) {
+      assert(Math.abs(device.total-2*device.impact)<.001);
+      w.scrub(.5,0);
+      const saved=JSON.parse(read(w.signalState())).synapses.at(-1);
+      assert.equal(saved.hits,1);
+      assert.equal(saved.charge,device.impact);
+      assert.equal(saved.fires,0);
+      w.scrub(0,1);
+      assert.equal(JSON.parse(read(w.signalState())).synapses.at(-1).charge,0);
+      assert.deepEqual(finish().signal,signal);
+    }
+  }
+  console.log('Accumulator',threshold+' N',table,'passed.');
+}

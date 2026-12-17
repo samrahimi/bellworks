@@ -40,7 +40,7 @@ inline Plan decode(const Json &root, const Library &library) {
     if (records == root.end() || !records->is_array() || records->size() > 160)
         throw Failure("Expected a list of up to 160 pieces");
 
-    bool hasGate = false;
+    int gates = 0;
     for (const auto &record : *records) {
         if (!record.is_object()) throw Failure("Invalid piece entry");
         auto name = record.find("id");
@@ -51,10 +51,8 @@ inline Plan decode(const Json &root, const Library &library) {
             throw Failure("Invalid part ID");
         int type = findType(library, id);
         if (type < 0) throw Failure("Missing part " + id);
-        if (library[type].kind == Kind::Start) {
-            if (hasGate) throw Failure("Only one start gate is allowed");
-            hasGate = true;
-        }
+        if (library[type].kind == Kind::Start && ++gates > plan.marbles)
+            throw Failure("Choose at least one marble per start gate");
         V p(field(record, "x", -32, 32, .5), field(record, "y", 1.25, 24.25, .5),
             field(record, "z", -32, 32, .5));
         Piece piece{type, p, int(field(record, "dir", 0, 3, 1))};

@@ -64,6 +64,9 @@ aside section {margin-top:24px}
 #patterns .one {color:var(--mint)}
 label {font-weight:650; font-variant-numeric:tabular-nums}
 input {width:100%;margin:0;height:38px;accent-color:var(--mint);cursor:pointer}
+#sum {font-size:14px;font-variant-numeric:tabular-nums}
+#integration {margin-top:15px;font-size:15px}
+#limit {color:var(--mint)}
 #hits {display:grid; gap:15px}
 .hit {font-size:15px;display:grid;grid-template-columns:auto 1fr auto;gap:5px;align-items:center;font-variant-numeric:tabular-nums}
 .hit span {text-align:right;color:#cfdbeb;font-size:14px}
@@ -78,6 +81,9 @@ summary {line-height:46px;color:var(--mint); font-size:15px}
 ol {padding-left:20px;margin-top:2px}
 li {margin-bottom:8px;padding-left:4px}
 li::marker {color:var(--amber)}
+@media (min-width:881px) and (max-width:975px) {
+  nav a {padding:0 9px}
+}
 @media (min-width:881px) {
   body {height:100dvh}
   main {min-height:0}
@@ -111,7 +117,7 @@ li::marker {color:var(--amber)}
 }
 @media(max-width:359px) {
   .brand em {display:none}
-  nav a {font-size:12px;padding:0 3px}
+  nav a {font-size:12px;padding:0 2px}
 }
 @media(orientation:landscape) and (max-height:535px) {
   body {height:100dvh}

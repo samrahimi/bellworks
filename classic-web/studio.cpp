@@ -116,7 +116,9 @@ WEB(request) const char *request() {
 WEB(valueSpec) const char *valueSpec() {
     static string data;
     const auto &p = game.input;
-    data = Json{{"key",p.key},{"label",p.label},{"value",p.value},{"low",p.low},{"high",p.high},{"step",p.step}}.dump();
+    const auto &l = game.layout;
+    bool sum = l.selected >= 0 && l.plan.pieces[l.selected].part(l.lib).kind == Kind::Accumulator;
+    data = Json{{"accumulates",sum},{"key",p.key},{"label",p.label},{"value",p.value},{"low",p.low},{"high",p.high},{"step",p.step}}.dump();
     return data.c_str();
 }
 WEB(setValue) int setValue(double raw) {
@@ -140,7 +142,7 @@ WEB(studioState) const char *studioState() {
         {"decal",bool(plan.decal)},{"tab",game.tab},{"page",game.page},{"pages",(game.shelf().size()+7)/8},
         {"setup",game.setup},{"examples",game.examples},{"overhead",game.overhead},
         {"undo",!layout.past.empty()},{"redo",!layout.future.empty()},{"marbles",plan.marbles},
-        {"minimum",releaseMinimum(plan,layout.lib)},{"interval",max(releaseMinimum(plan,layout.lib),plan.interval)},
+        {"gates",startCount(plan,layout.lib)},{"minimum",releaseMinimum(plan,layout.lib)},{"interval",max(releaseMinimum(plan,layout.lib),plan.interval)},
         {"outlet",layout.outlet()},{"swapping",game.swapping},{"placing",game.place.active},
         {"multiple",layout.multiple()},{"group",game.selectedGroup()},{"selected",layout.selected},
         {"targets",Json::array()}};
@@ -187,7 +189,7 @@ WEB(scrub) void scrub(float progress, int resume) {
     if (game.mode == Mode::Test && !game.speeds.empty()) game.scrub(609 + 473 * progress, resume);
 }
 WEB(telemetry) const float *telemetry() {
-    static float data[8 + 475];
+    static float data[8 + 475 + 2];
     auto &v = game.speeds;
     int n = min(475,int(v.size()));
     data[0] = n;
@@ -199,6 +201,19 @@ WEB(telemetry) const float *telemetry() {
     data[6] = game.lastFrame();
     data[7] = game.marbleColor(game.tracked);
     for (int i=0; i<n; ++i) data[8+i] = v[size_t(i*(v.size()-1.)/max(1,n-1))];
+    // Keep the last touched accumulator visible when tracking changes balls.
+    data[483] = -1;
+    float latest = 1.e9f;
+    for (int i = 0; i < game.layout.count(); ++i) {
+        const Type &t = game.layout.plan.pieces[i].part(game.layout.lib);
+        if (t.kind != Kind::Accumulator) continue;
+        Motion m = game.mechanism(i);
+        if (m.hits && m.trigger < latest) {
+            latest = m.trigger;
+            data[483] = m.charge;
+            data[484] = t.threshold;
+        }
+    }
     return data;
 }
 
@@ -211,9 +226,12 @@ WEB(signalState) const char *signalState() {
     Json synapses = Json::array();
     for (int i = 0; i < game.layout.count(); ++i) {
         const auto &t = game.layout.plan.pieces[i].part(game.layout.lib);
-        if (t.kind == Kind::Synapse) {
+        if (t.kind == Kind::Synapse || t.kind == Kind::Accumulator) {
             Motion m = game.mechanism(i);
-            synapses.push_back({{"impact", m.impact}, {"fired", m.fired}, {"threshold", t.threshold}});
+            Json hit = {{"impact", m.impact}, {"fired", m.fired}, {"threshold", t.threshold}};
+            if (t.kind == Kind::Accumulator)
+                hit.update({{"charge",m.charge},{"total",m.total},{"hits",m.hits},{"fires",m.fires}});
+            synapses.push_back(std::move(hit));
         }
         if (t.kind == Kind::Branch)
             for (int j = 0; j < game.released(); ++j) {
@@ -234,14 +252,22 @@ WEB(bellOutput) int bellOutput(const char *text) {
         const auto &lib = game.layout.lib;
         auto plan = ProjectCodec::decode(Json::parse(text), lib);
         if (!validate(plan, lib).empty()) return -1;
-        Play trial;
+        Playback trial;
         Foley silent;
-        trial.drop(plan, lib, silent);
-        for (int frame = 0; trial.run.running() && frame < 30 * Playback::hz; ++frame) {
-            trial.step(1.f / Playback::hz, plan, lib, silent);
-            if (trial.run.bellAge >= 0) return 1;
+        trial.seed = 1;
+        trial.resetRun(plan, lib, silent, true);
+        for (int frame = 0; frame < 30 * Playback::hz; ++frame) {
+            trial.advanceRun(plan, lib, silent);
+            bool absorbed = trial.released() == plan.marbles;
+            for (int i = 0; i < trial.released(); ++i) {
+                const Play &p = trial.marble(i);
+                if (p.run.bellAge >= 0) return 1;
+                absorbed &= p.hidden && !p.run.running();
+            }
+            if (absorbed) return 0;
+            if (!trial.current().run.running() && trial.released() == plan.marbles) break;
         }
-        return trial.hidden && !trial.run.running() ? 0 : -1;
+        return -1;
     } catch (const std::exception &) {
         return -1;
     }

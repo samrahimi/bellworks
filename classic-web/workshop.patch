@@ -3,12 +3,21 @@
 @@ -1,6 +1,7 @@
  #pragma once
  #include "Layout.h"
- #include "Play.h"
+-#include "Play.h"
++#include "Playback.h"
 +#include <array>
  #include <cstdio>
 
  namespace Bellworks::Workshop {
-@@ -19,16 +20,29 @@
+@@ -12,39 +13,55 @@
+ };
+
+ inline vector<Finding> diagnose(const Layout &layout) {
+-    const Plan &plan = layout.plan;
++    Plan plan = layout.plan;
+     const Library &lib = layout.lib;
+     int n = layout.count(), gate = layout.start();
+     if (gate < 0) return {{-1, "Add a start gate to test connections"}};
 
      // A stall does not disconnect the rails beyond it. Trace socket chains
      // separately from the simulation, adding a new chain on every catch.
@@ -44,22 +53,61 @@
 +                if (out.next >= 0) pending.push_back(out.next);
          }
      };
-     trace(linked, gate);
-@@ -55,7 +69,7 @@
+-    trace(linked, gate);
+-
+-    vector<Finding> result;
++    bool integrate = false;
++    for (int i = 0; i < n; ++i) {
++        auto kind = plan.pieces[i].part(lib).kind;
++        if (kind == Kind::Start) trace(linked, i);
++        if (kind == Kind::Accumulator) integrate = true;
++    }
++    // One sample per gate is enough for ordinary rails. An accumulator can
++    // open a new path on any release, so replay its entire timed sequence.
++    if (!integrate) plan.marbles = startCount(plan, lib);
++    vector<Finding> result, jumps(plan.marbles);
+     Foley silent;
+-    Play play;
+-    play.drop(plan, lib, silent);
+-    Finding jump;
+-    constexpr int hz = 120;
+-    // Use the actual ride and swept landing tests. Finish a flight already
+-    // underway at the time limit so the last preview always has a landing.
+-    for (int step = 0; play.run.running() && play.run.bellAge < 0; ++step) {
+-        bool flying = play.run.phase == Phase::Jump;
+-        if (step >= hz * 240 && (!flying || step >= hz * 250)) break;
+-        play.step(1.f / hz, plan, lib, silent);
++    Playback preview;
++    preview.seed = 1;
++    preview.resetRun(plan, lib, silent, true);
++    constexpr int hz = Playback::hz;
++    auto observe = [&](const Play &play, Finding &jump) {
++        bool flying = !jump.arc.empty();
+         if (!flying && play.run.phase == Phase::Jump) {
+             jump = {play.active, {}, {play.run.marble}};
+             const auto &p = plan.pieces[play.active];
+@@ -53,9 +70,10 @@
+                 jump.message = "Loop lost contact · add a booster or reduce the radius";
+         } else if (flying) {
              jump.arc.push_back(play.run.marble);
-             if (play.run.phase == Phase::Jump) continue;
+-            if (play.run.phase == Phase::Jump) continue;
++            if (play.run.phase == Phase::Jump) return;
              if (play.run.phase == Phase::Loop) {
 -                caught[jump.piece] = true;
-+                outlets[jump.piece][play.motion[jump.piece].right].caught = true;
++                const auto &source = plan.pieces[jump.piece].part(lib);
++                outlets[jump.piece][source.kind == Kind::Branch && play.motion[jump.piece].right].caught = true;
                  trace(linked, play.active);
                  if (!jump.message.empty()) result.push_back({jump.piece, jump.message});
                  V delta = jump.arc.back() - jump.arc.front();
-@@ -71,11 +85,33 @@
+@@ -70,12 +88,59 @@
+                                    : "Open end · add a finish or place a lower inlet on the arc";
              }
              result.push_back(std::move(jump));
++            jump = {};
          } else if (play.run.phase == Phase::Done && play.run.bellAge < 0) {
 -            result.push_back({play.active, "Stalled · add a booster before this part or reduce the climb"});
 +            if (play.hidden) {
++                if (plan.pieces[play.active].part(lib).kind == Kind::Accumulator) return;
 +                char note[96];
 +                std::snprintf(note, sizeof(note), "Synapse absorbed · %.2f N vs %.0f N threshold",
 +                              play.impact, plan.pieces[play.active].part(lib).threshold);
@@ -68,16 +116,41 @@
 +                result.push_back({play.active, "Stalled · add a booster before this part or reduce the climb"});
 +            }
          }
++    };
++    // Finish a flight already underway at the limit, preserving its landing arc.
++    while (preview.tickIndex < hz * 250) {
++        int count = preview.released();
++        std::array<bool, 8> riding{};
++        bool pending = count < plan.marbles;
++        for (int j = 0; j < count; ++j) {
++            const auto &r = preview.marble(j).run;
++            riding[j] = r.running() && r.bellAge < 0 &&
++                        (preview.tickIndex < hz * 240 || r.phase == Phase::Jump);
++            pending |= riding[j];
++        }
++        if (!pending) break;
++        preview.advanceRun(plan, lib, silent);
++        for (int j = 0; j < count; ++j)
++            if (riding[j]) observe(preview.marble(j), jumps[j]);
      }
-     if (play.run.running() && play.run.bellAge < 0)
-         result.push_back({play.active, "Still running after 240 s · check for a cycle or add a bell"});
-+
-+    // Preview one marble. A previous visit to the other arm may already
-+    // have confirmed a jump, even though there is no rail at the socket.
+-    if (play.run.running() && play.run.bellAge < 0)
+-        result.push_back({play.active, "Still running after 240 s · check for a cycle or add a bell"});
++    for (int j = 0; j < preview.released(); ++j) {
++        const auto &p = preview.marble(j);
++        if (p.run.running() && p.run.bellAge < 0)
++            result.push_back({p.active, "Still running after 240 s · check for a cycle or add a bell"});
++    }
++    const Play &play = preview.current();
 +    bool sample = false;
 +    for (int i = 0; i < n; ++i) {
 +        const auto &type = plan.pieces[i].part(lib);
-+        const auto &m = play.motion[i];
++        const auto m = preview.mechanism(i);
++        if (type.kind == Kind::Accumulator && m.hits) {
++            char note[108];
++            std::snprintf(note, sizeof(note), "Accumulator · %d hit%s · fired %d× · %.1f / %.0f N stored",
++                          m.hits, m.hits == 1 ? "" : "s", m.fires, m.charge, type.threshold);
++            result.push_back({i, note, {}, true});
++        }
 +        if (type.kind != Kind::Branch || m.trigger < 0 || type.leftChance <= 0 || type.leftChance >= 1) continue;
 +        sample = true;
 +        const auto &other = outlets[i][!m.right];
@@ -89,7 +162,7 @@
 
      // Offer a specific socket to snap to, without redirecting a working jump.
      auto hint = [&](int inlet) -> string {
-@@ -85,16 +121,20 @@
+@@ -85,16 +150,22 @@
          for (int i = 0; i < n; ++i) {
              const auto &from = plan.pieces[i];
              const auto &type = from.part(lib);
@@ -108,7 +181,9 @@
 +                const auto &out = outlets[i][side];
 +                if (out.next >= 0 || out.caught) continue;
 +                V end = from.exit(type, side);
++                const auto &target = to.part(lib);
 +                float distance = len(end - to.p);
++                if (target.inlets() == 2) distance = min(distance, len(end - to.inlet(target, 1)));
 +                if (distance >= best) continue;
 +                best = distance;
 +                const char *turn[] = {"Gap", "Rotate 90° right", "Rotate 180°", "Rotate 90° left"};
@@ -120,7 +195,7 @@
          }
          return message;
      };
-@@ -112,7 +152,8 @@
+@@ -112,7 +183,8 @@
      }
      if (result.empty()) {
          char note[80];
@@ -132,7 +207,7 @@
      }
 --- a/workshop/Display.h
 +++ b/workshop/Display.h
-@@ -109,17 +109,33 @@
+@@ -109,17 +109,41 @@
  }
 
  struct RailKit {
@@ -149,92 +224,106 @@
          Meshes::Data running, bed;
 -        for (float s : {-spacing, spacing}) railTube(running, line, s, railY, .063);
 -        railTube(bed, line, 0, spineY, .109);
-+        for (int side = 0; side < t.outlets(); ++side) {
++        bool merge = t.kind == Kind::Accumulator;
++        for (int side = 0; side < t.guides(); ++side) {
 +            auto &line = lines[side];
 +            const auto &path = t.guide(side);
-+            for (int i = 0; i < int(path.size()); ++i) {
-+                V d = path[min(i + 1, int(path.size()) - 1)] - path[max(i - 1, 0)];
++            // Stop at the receptor. The emitter has its own disconnected rail.
++            int last = int(path.size()) - (merge ? 3 : 1);
++            for (int i = 0; i <= last; ++i) {
++                V d = path[min(i + 1, last)] - path[max(i - 1, 0)];
 +                line.add(path[i], t.kind == Kind::Loop ? V(0, 0, 1) : norm(cross(d, {0, 1, 0})));
 +            }
-+            if (t.kind == Kind::Branch) {
-+                // The two outside rails form the common inlet. Start the inside
-+                // pair where they meet, so no tube crosses the other lane.
++            if (t.kind == Kind::Branch || merge) {
++                // Keep both outer rails. Trim the inner pair where they meet,
++                // scanning from the shared end of the fork in either direction.
 +                float outer = side ? spacing : -spacing;
 +                railTube(running, line, outer, railY, .063);
-+                for (const auto &node : line.nodes)
-+                    if (fabsf(node.p.z) >= spacing * node.across.z) {
-+                        railTube(running, line, -outer, railY, .063, node.s);
++                float centre = merge ? path[last].z : path.front().z;
++                for (int i = 0; i <= last; ++i) {
++                    const auto &node = line.nodes[merge ? last - i : i];
++                    if (fabsf(node.p.z - centre) >= spacing * node.across.z) {
++                        railTube(running, line, -outer, railY, .063, merge ? 0 : node.s,
++                                 merge ? node.s : line.length());
 +                        break;
 +                    }
++                }
 +            } else {
 +                for (float s : {-spacing, spacing}) railTube(running, line, s, railY, .063);
 +            }
-+            railTube(bed, line, 0, spineY, .109, side ? 1.f : 0.f);
++            railTube(bed, line, 0, spineY, .109, side && !merge ? 1.f : 0.f,
++                     side && merge ? line.length() - .5f : line.length());
 +        }
          rails = std::make_shared<Meshes::Mesh>(std::move(running));
          spine = std::make_shared<Meshes::Mesh>(std::move(bed));
      }
-@@ -137,10 +153,14 @@
+@@ -137,10 +161,15 @@
          if (rails) {
              rails->draw(highlight ? accent : gold);
              spine->draw(petrol);
 +        }
-+        for (int side = 0; rails && side < t.outlets(); ++side) {
++        for (int side = 0; rails && side < t.guides(); ++side) {
 +            const auto &line = lines[side];
              int n = max(2, int(roundf(line.length() / .52f)));
              for (int i = 0; i <= n; ++i) {
                  float s = line.length() * i / n;
                  auto node = line.at(s);
 +                if (t.kind == Kind::Branch && node.p.x < 2 && (side || node.p.x > .85f)) continue;
++                if (t.kind == Kind::Accumulator && line.length() - s < 1) continue;
                  V up = upAt(line, s), mid = node.p + spineY * up;
                  for (float d : {-spacing, spacing})
                      tube(mid, node.p + railY * up + node.across * d, .045, bronze);
-@@ -157,6 +177,9 @@
+@@ -157,6 +186,11 @@
                  if (t.kind == Kind::Loop) {
                      stand(loopLead(t) - .36f);
                      stand(line.length() - loopLead(t) + .36f);
 +                } else if (t.kind == Kind::Branch) {
 +                    if (!side) stand(.45f);
 +                    stand(line.length() - .55f);
++                } else if (t.kind == Kind::Accumulator) {
++                    stand(.55f);
                  } else if (t.id.rfind("spiral", 0) == 0) {
                      V core = line.at(line.length() / 2).p * .5f;
                      core.y = -.42;
-@@ -175,10 +198,10 @@
+@@ -175,10 +209,11 @@
          }
          gadgets(t, floor, motion);
          if (highlight) {
 -            V end = t.path.back();
-             hoop({}, .42, .038, accent);
+-            hoop({}, .42, .038, accent);
 -            hoop(end, .42, .038, accent);
 -            if (!rails) {
++            for (int side = 0; side < t.inlets(); ++side)
++                hoop(t.guide(side).front(), .42, .038, accent);
 +            for (int side = 0; side < t.outlets(); ++side)
 +                hoop(t.guide(side).back(), .42, .038, accent);
 +            if (!rails && t.kind != Kind::Synapse) {
                  for (size_t i = 1; i < t.path.size(); ++i) rod(t.path[i - 1], t.path[i], .038, accent);
              }
          }
-@@ -225,6 +248,8 @@
+@@ -225,6 +260,8 @@
          V focus = b.center();
          V dir = norm({.46, .66, 1});
          if (t.kind == Kind::Track && (t.turn || fabsf(t.path.back().z) > .5f)) dir = norm({.26, 1.3, 1});
-+        if (t.kind == Kind::Branch) dir = norm({.04, 1.4, 1});
++        if (t.kind == Kind::Branch || t.kind == Kind::Accumulator) dir = norm({.04, 1.4, 1});
 +        if (t.kind == Kind::Synapse) dir = norm({-.24, .48, 1});
          V right = norm(cross({0, 1, 0}, dir)), up = cross(dir, right);
          float d = 2.1;
          for (float x : {b.low.x, b.high.x})
 --- a/workshop/Editor.h
 +++ b/workshop/Editor.h
-@@ -195,7 +195,8 @@
+@@ -195,7 +195,9 @@
          vector<int> list;
          for (int i = 0; i < int(layout.lib.size()); ++i) {
              const auto &t = layout.lib[i];
 -            int section = t.kind == Kind::Custom  ? 3
-+            bool custom = t.kind == Kind::Custom || t.kind == Kind::Branch || t.kind == Kind::Synapse;
++            bool custom = t.kind == Kind::Custom || t.kind == Kind::Branch ||
++                          t.kind == Kind::Synapse || t.kind == Kind::Accumulator;
 +            int section = custom                  ? 3
                            : t.kind == Kind::Track ? ((t.turn || t.id.find("spiral") == 0) ? 1 : 0)
                            : t.kind == Kind::Start ? 0
                                                    : 2;
-@@ -210,7 +211,10 @@
+@@ -210,7 +212,10 @@
      Inspector inspector() const {
          Inspector result{};
          if (!place.active && !swapping && layout.selected >= 0 && !layout.multiple()) {
@@ -246,13 +335,17 @@
          }
          result.width = place.active || swapping ? 603
                         : layout.multiple()      ? 761
-@@ -339,7 +343,12 @@
+@@ -339,7 +344,16 @@
                      result = i;
                  }
              };
 -            for (V node : t.path) sample(node - V(0, .21), .49);
-+            for (int side = 0; side < t.outlets(); ++side)
++            for (int side = 0; side < t.guides(); ++side)
 +                for (V node : t.guide(side)) sample(node - V(0, .21), .49);
++            if (t.kind == Kind::Accumulator) {
++                sample({1, 0, 1.5}, .70);
++                for (float x = 3.25f; x <= 5.25f; x += .25f) sample({x, 0, 1.5}, .65);
++            }
 +            if (t.kind == Kind::Synapse) {
 +                sample({.75}, .70);
 +                sample({2.25}, .70);
@@ -260,7 +353,21 @@
              if (finish(t)) {
                  float end = bellPoint(t).x;
                  for (float j = 1; j < end; j += .25f) sample({j}, .68);
-@@ -390,16 +399,19 @@
+@@ -386,20 +400,38 @@
+         p.dir = place.freeDir;
+         if (held(7)) return;
+         float best = 37;
++        auto snap = [&](V origin, int dir) {
++            V screen = v.screen(origin + place.grab);
++            float d = hypotf(screen.x - mouseX, screen.y - mouseY);
++            if (d < best) {
++                p.p = origin;
++                p.dir = dir;
++                place.snapped = true;
++                best = d;
++            }
++        };
+         for (int i = 0; i < layout.count(); ++i) {
              if (i == place.source || place.section.contains(i)) continue;
              const Piece &q = layout.plan.pieces[i];
              const Type &u = q.part(layout.lib);
@@ -274,25 +381,79 @@
 -                p.dir = q.heading(u);
 -                place.snapped = true;
 -                best = d;
++            // Also allow a gate or rail to be dragged into a spare input.
++            if (u.inlets() > 1 && !finish(t)) {
++                for (int socket = 0; socket < u.inlets(); ++socket) {
++                    int prev = layout.feeder(q, socket);
++                    if (prev >= 0 && prev != place.source) continue;
++                    for (int side = 0; side < t.outlets(); ++side) {
++                        int dir = (q.dir - t.turn + 4) & 3;
++                        snap(q.inlet(u, socket) - rotate(t.guide(side).back(), dir), dir);
++                    }
++                }
++            }
 +            if (finish(u) || t.kind == Kind::Start) continue;
 +            for (int side = 0; side < u.outlets(); ++side) {
 +                int next = nextPiece(layout.plan, layout.lib, i, side);
 +                if (next >= 0 && next != place.source) continue;
-+                V joint = q.exit(u, side);
-+                V screen = v.screen(joint + place.grab);
-+                float d = hypotf(screen.x - mouseX, screen.y - mouseY);
-+                if (d < best) {
-+                    p.p = joint;
-+                    p.dir = q.heading(u, side);
-+                    place.snapped = true;
-+                    best = d;
-+                }
++                int dir = q.heading(u, side);
++                for (int socket = 0; socket < t.inlets(); ++socket)
++                    snap(q.exit(u, side) - rotate(t.guide(socket).front(), dir), dir);
              }
          }
      }
+@@ -413,9 +445,10 @@
+     }
+     void paste() {
+         if (clipboard.pieces.empty()) return notify("Group or duplicate a section to copy it first");
+-        for (auto &p : clipboard.pieces)
+-            if (p.part(layout.lib).kind == Kind::Start && layout.start() >= 0)
+-                return notify("This copy contains a gate · one start gate per table");
++        int gates = startCount(layout.plan, layout.lib);
++        for (const auto &p : clipboard.pieces)
++            if (p.part(layout.lib).kind == Kind::Start && ++gates > 8)
++                return notify("Up to eight start gates per table");
+         begin(clipboard.pieces.front(), -1, true);
+         if (place.piece.group || clipboard.pieces.size() > 1) place.section = clipboard;
+         gallery.include(clipboard.pieces);
+@@ -473,7 +506,8 @@
+         case Tool::Interval: {
+             Plan &p = layout.plan;
+             float minTime = releaseMinimum(p, layout.lib);
+-            int n = clamp(p.marbles + (tool == Tool::Count ? value : 0), 1, 8);
++            int minimum = max(1, startCount(p, layout.lib));
++            int n = clamp(p.marbles + (tool == Tool::Count ? value : 0), minimum, 8);
+             float gap = max(minTime, p.interval);
+             if (tool == Tool::Interval) gap = clamp(gap + value * .5f, minTime, 15.f);
+             if (n == p.marbles && gap == max(minTime, p.interval)) break;
+@@ -605,8 +639,7 @@
+             changed();
+             if (selectedGroup()) {
+                 clipboard.capture(layout, true);
+-                notify(layout.contains(layout.start()) ? "Grouped with start gate · drag to move"
+-                                                       : "Grouped · drag to move · V to place a copy");
++                notify("Grouped · drag to move · V to place a copy");
+             } else
+                 notify("Ungrouped · click a piece to edit it separately");
+             break;
+@@ -620,12 +653,8 @@
+             break;
+         case Tool::Duplicate:
+             if (layout.selected >= 0) {
+-                if (layout.contains(layout.start()))
+-                    notify("One start gate per run");
+-                else {
+-                    clipboard.capture(layout, true);
+-                    paste();
+-                }
++                clipboard.capture(layout, true);
++                paste();
+             }
+             break;
+         case Tool::Rotate:
 --- a/workshop/Gadgets.h
 +++ b/workshop/Gadgets.h
-@@ -100,6 +100,73 @@
+@@ -100,6 +100,114 @@
              box({.161, .249}, {.116, .016, .041}, ivory, .007);
              box({.246, 0}, {.014, .21, .038}, bronze, .006);
          }
@@ -325,24 +486,65 @@
 +    pop();
 +}
 +
++// A tilted moving-coil meter between the two incoming tracks. The scale
++// holds the peak during the transfer pulse, then returns to stored charge.
++inline void chargeMeter(const Type &part, const Motion &state, V receptor) {
++    float ratio = part.threshold > 0 ? sat(state.charge / part.threshold) : 0;
++    float flash = state.fired && state.trigger >= 0 ? 1 - smooth(synapseDelay, .52f, state.trigger) : 0;
++    float reading = mix(ratio, 1.f, flash);
++    M discharge(0x30ffe7, .19, .22, 2.9f * flash);
++
++    // The flush bridge carries both lanes over the last gap in the inner rails.
++    V bridge = receptor - V(.52f, .49f);
++    washer(bridge, .15, .60, petrol);
++    hoop(bridge + V(0, .13), .55, .027, bronze);
++    push();
++    move(1, 0, receptor.z);
++    rod({0, spineY, -1.39}, {0, spineY, 1.39}, .091, bronze);
++    washer({0, spineY}, .48, .136, petrol);
++    washer({0, -.32}, .05, .152, gold);
++    rx(-.94f);
++    rod({0, 0, -.143}, {}, .654, petrol);
++    ring({0, 0, -.107}, .636, .034, bronze);
++    rod({}, {0, 0, .056}, .607, ink);
++    ring({}, .623, .055, gold);
++    for (int i = 0; i < 10; ++i) {
++        push();
++        rz((.45f - i * .1f) * 4.1f);
++        M lens = reading >= (i + .5f) * .1f ? lamp : petrol;
++        box({0, .47, .067}, {.133, .155, .032}, flash > 0 ? discharge : lens, .015);
++        pop();
++    }
++    M jewel = state.charge > 0 ? lamp : red;
++    ball({0, -.327, .061}, .109, flash > 0 ? discharge : jewel);
++    rz((.5f - reading) * 4.1f);
++    cone({0, -.177, .117}, {0, .51, .117}, .064, .012, ivory);
++    cap({0, 0, .157}, .118);
++    pop();
++}
++
 +// The facing diaphragms touch the outside of a marble when its centre
 +// reaches the receptor or the emitter. Nothing spans the gap at rest.
 +inline void synapse(const Type &part, float floor, const Motion &state) {
-+    const float hit = part.path[1].x, face = hit + radius, end = part.path.back().x;
++    V receptor = part.path[part.path.size() - 3], emitter = part.path[part.path.size() - 2];
++    bool merge = part.kind == Kind::Accumulator;
++    if (merge) chargeMeter(part, state, receptor);
 +    for (int out = 0; out < 2; ++out) {
 +        push();
-+        if (out) {
-+            move(end, 0, 0);
-+            ry(PI);
-+        }
++        move(out ? part.path.back() : V(0, 0, receptor.z));
++        if (out) ry(PI);
++        float hit = out ? part.path.back().x - emitter.x : receptor.x;
++        float face = hit + radius;
 +        float age = state.trigger - (out ? synapseDelay : 0);
 +        float pulse = age >= 0 && (!out || state.fired) ? 1 - smooth(0, .34f, age) : 0;
 +        M lens(out ? 0x22f6df : 0xff6c26, .22, .23, .47f + 3.4f * pulse);
-+        for (float z : {-spacing, spacing}) {
-+            rod({0, railY, z}, {hit, railY, z}, .063, gold);
-+            rod({.20, spineY}, {.20, railY, z}, .05, bronze);
++        if (!merge || out) {
++            for (float z : {-spacing, spacing}) {
++                rod({0, railY, z}, {hit, railY, z}, .063, gold);
++                rod({.20, spineY}, {.20, railY, z}, .05, bronze);
++            }
 +        }
-+        rod({0, spineY}, {face, spineY}, .104, petrol);
++        rod({merge && !out ? hit : 0, spineY}, {face, spineY}, .104, petrol);
 +        support({hit, spineY}, floor, .134);
 +        // Enamel yoke, brass windings and the two contact faces.
 +        rod({face}, {face + .046f}, .35, rubber);
@@ -360,13 +562,13 @@
 +    if (state.fired && state.trigger >= 0 && state.trigger < synapseDelay) {
 +        float u = state.trigger / synapseDelay;
 +        push();
-+        move(mix(face + .16f, end - face - .16f, u), 0, 0);
++        move(mix(receptor + V(radius + .16f), emitter - V(radius + .16f), u));
 +        ry(PI / 2);
 +        ring({}, .195f + .122f * sinf(PI * u), .045, M(0xa9fffa, .1, .25, 3));
          pop();
      }
  }
-@@ -261,6 +328,12 @@
+@@ -261,6 +369,13 @@
      case Kind::Wheel:
          Hardware::paddleWheel(tableY, state.trigger);
          break;
@@ -374,6 +576,7 @@
 +        Hardware::branch(part, state);
 +        break;
 +    case Kind::Synapse:
++    case Kind::Accumulator:
 +        Hardware::synapse(part, tableY, state);
 +        break;
      case Kind::Lift:
@@ -393,16 +596,26 @@
 +            auto incoming = l.predecessors();
              for (int &i : members)
 -                if (!incoming[i]) {
-+                if (!l.contains(incoming[i])) {
++                if (std::none_of(incoming[i].begin(), incoming[i].end(), [&](int j) { return l.contains(j); })) {
                      std::swap(members[0], i);
                      break;
                  }
+@@ -84,6 +80,7 @@
+         }
+         if (commit) {
+             l.checkpoint();
++            plan.marbles = max(plan.marbles, startCount(plan, l.lib));
+             l.plan = std::move(plan);
+             if (copy) {
+                 l.select(first);
 --- a/workshop/Layout.h
 +++ b/workshop/Layout.h
-@@ -28,13 +28,16 @@
+@@ -28,13 +28,18 @@
          return {{-.04, -.64, -.82}, {end.x + .04f, 2.38, .82}};
      case Kind::Lift:
          return {{0, -.74, -.95}, {2, end.y + .91f, .95}};
++    case Kind::Accumulator:
++        return {{0, -.70, -.38}, {6, .70, 3.38}};
 +    case Kind::Synapse:
 +        return {{0, -.70, -.70}, {3, .70, .70}};
      case Kind::Boost:
@@ -412,38 +625,43 @@
      }
      Bounds b;
 -    for (V p : type.path) b.include(p);
-+    for (int side = 0; side < type.outlets(); ++side)
++    for (int side = 0; side < type.guides(); ++side)
 +        for (V p : type.guide(side)) b.include(p);
      float edge = type.kind == Kind::Loop ? .64f : .38f;
      b.low -= {edge, .64, edge};
      b.high += {edge, edge, edge};
-@@ -52,6 +55,23 @@
- inline bool fits(const Bounds &b, const Plan &plan) {
-     return b.low.x >= -plan.width / 2 && b.high.x <= plan.width / 2 && b.low.z >= -plan.depth / 2 &&
+@@ -54,13 +59,38 @@
             b.high.z <= plan.depth / 2;
-+}
-+
+ }
+
 +// Compare each pair of guides independently. Only a matching socket allows
 +// the running surfaces to meet, even if another arm of the same piece is joined.
 +inline bool overlap(const Piece &p, const Type &t, int a, const Piece &q, const Type &u, int b) {
-+    bool attach = !finish(u) && q.heading(u, b) == p.dir && len(q.exit(u, b) - p.p) < .01f;
-+    bool precede = !finish(t) && p.heading(t, a) == q.dir && len(p.exit(t, a) - q.p) < .01f;
 +    const auto &left = t.guide(a), &right = u.guide(b);
++    V pin = p.world(left.front()), qin = q.world(right.front());
++    bool attach = !finish(u) && q.heading(u, b) == p.dir && len(q.world(right.back()) - pin) < .01f;
++    bool precede = !finish(t) && p.heading(t, a) == q.dir && len(p.world(left.back()) - qin) < .01f;
 +    for (size_t i = 0; i < left.size(); i += 2) {
 +        V point = p.world(left[i]);
-+        if ((attach && len(point - p.p) < .75f) || (precede && len(point - q.p) < .75f)) continue;
++        if ((attach && len(point - pin) < .75f) || (precede && len(point - qin) < .75f)) continue;
 +        for (size_t j = 0; j < right.size(); j += 2) {
 +            V d = point - q.world(right[j]);
 +            if (dot(d, d) < .64f * .64f) return true;
 +        }
 +    }
 +    return false;
- }
-
++}
++
  // Installation is geometric. The order of the array only matters for selection.
-@@ -60,7 +80,9 @@
+ inline string issue(const Piece &p, const Plan &plan, const Library &lib, int skip = -1) {
+     const auto &t = p.part(lib);
      Bounds b = bounds(p, lib);
      if (skip < 0 && plan.pieces.size() >= 160) return "This table has 160 parts";
++    if (t.kind == Kind::Start) {
++        int gates = startCount(plan, lib);
++        if (skip < 0 || plan.pieces[skip].part(lib).kind != Kind::Start) ++gates;
++        if (gates > 8) return "Up to eight start gates per table";
++    }
      if (!fits(b, plan)) return "Outside the base · increase width or depth";
 -    if (p.p.y < 1.25f || b.low.y < table || p.exit(t).y < 1.25f) return "Too low · raise the inlet";
 +    for (int side = 0; side < t.outlets(); ++side)
@@ -452,12 +670,17 @@
      if (p.p.y > 24.25f || b.high.y > 28.5f) return "Too high · lower the inlet";
      if (t.kind == Kind::Start || t.kind == Kind::Track) {
          V end = t.path.back();
-@@ -74,36 +96,32 @@
+@@ -72,38 +102,43 @@
+         if (i == skip) continue;
+         auto &q = plan.pieces[i];
          auto &u = q.part(lib);
-         if (t.kind == Kind::Start && u.kind == Kind::Start) return "One start gate per run";
-         if (len(q.p - p.p) < .1f) return "That inlet is occupied";
+-        if (t.kind == Kind::Start && u.kind == Kind::Start) return "One start gate per run";
+-        if (len(q.p - p.p) < .1f) return "That inlet is occupied";
 -        if (!finish(t) && !finish(u) && len(q.exit(u) - p.exit(t)) < .1f)
 -            return "That outlet is occupied";
++        for (int a = 0; a < t.inlets(); ++a)
++            for (int c = 0; c < u.inlets(); ++c)
++                if (len(q.inlet(u, c) - p.inlet(t, a)) < .1f) return "That inlet is occupied";
 +        if (!finish(t) && !finish(u))
 +            for (int a = 0; a < t.outlets(); ++a)
 +                for (int c = 0; c < u.outlets(); ++c)
@@ -469,7 +692,15 @@
              continue;
 -        bool attach = !finish(u) && q.heading(u) == p.dir && len(q.exit(u) - p.p) < .01f;
 -        bool precede = !finish(t) && p.heading(t) == q.dir && len(p.exit(t) - q.p) < .01f;
-         auto hitsFinish = [](const Piece &end, const Type &cap, const Piece &other, const Type &track) {
+-        auto hitsFinish = [](const Piece &end, const Type &cap, const Piece &other, const Type &track) {
++        auto hitsDevice = [](const Piece &end, const Type &cap, const Piece &other, const Type &track) {
++            if (cap.kind == Kind::Accumulator) {
++                V dial = end.world({1, 0, 1.5});
++                for (int side = 0; side < track.guides(); ++side)
++                    for (V point : track.guide(side))
++                        if (len(other.world(point) - dial) < 1.05f) return true;
++                return false;
++            }
              if (!finish(cap)) return false;
              float x = bellPoint(cap).x;
 -            for (V point : track.path) {
@@ -478,7 +709,7 @@
 -                if (v.x > cap.path.back().x - .15f && v.x < x && fabsf(v.z) < .84f) return true;
 -                if (hypotf(v.x - x, v.z) < 1.44f) return true;
 -            }
-+            for (int side = 0; side < track.outlets(); ++side)
++            for (int side = 0; side < track.guides(); ++side)
 +                for (V point : track.guide(side)) {
 +                    V v = rotate(other.world(point) - end.p, -end.dir);
 +                    if (v.y < -1.12f || v.y > 1.66f) continue;
@@ -487,7 +718,9 @@
 +                }
              return false;
          };
-         if (hitsFinish(p, t, q, u) || hitsFinish(q, u, p, t)) return "The finish needs more room";
+-        if (hitsFinish(p, t, q, u) || hitsFinish(q, u, p, t)) return "The finish needs more room";
++        if (hitsDevice(p, t, q, u) || hitsDevice(q, u, p, t))
++            return finish(t) || finish(u) ? "The finish needs more room" : "The dial needs more room";
          if (finish(t) && finish(u)) return "The finishes overlap";
 -        for (size_t a = 0; a < t.path.size(); a += 2) {
 -            V point = p.world(t.path[a]);
@@ -497,25 +730,44 @@
 -                if (dot(d, d) < .64f * .64f) return "Too close · drag clear before raising or rotating";
 -            }
 -        }
-+        for (int a = 0; a < t.outlets(); ++a)
-+            for (int c = 0; c < u.outlets(); ++c)
++        for (int a = 0; a < t.guides(); ++a)
++            for (int c = 0; c < u.guides(); ++c)
 +                if (overlap(p, t, a, q, u, c)) return "Too close · drag clear before raising or rotating";
      }
      return {};
  }
-@@ -191,13 +209,41 @@
+@@ -185,38 +220,102 @@
+     }
+     vector<Snapshot> past, future;
+
+-    int start() const {
+-        for (int i = 0; i < int(plan.pieces.size()); ++i)
+-            if (lib[plan.pieces[i].type].kind == Kind::Start) return i;
++    int start() const { return startIndex(plan, lib); }
++    int count() const { return int(plan.pieces.size()); }
++    // Inverse of nextPiece, also usable for a candidate before it is installed.
++    int feeder(const Piece &to, int socket) const {
++        const auto &target = to.part(lib);
++        if (target.kind == Kind::Start) return -1;
++        V inlet = to.inlet(target, socket);
++        for (int i = 0; i < count(); ++i) {
++            const auto &from = plan.pieces[i];
++            const auto &t = from.part(lib);
++            if (&from == &to || finish(t)) continue;
++            for (int side = 0; side < t.outlets(); ++side)
++                if (from.heading(t, side) == to.dir && len(from.exit(t, side) - inlet) < .01f) return i;
++        }
          return -1;
      }
-     int count() const { return int(plan.pieces.size()); }
-+    // Every inlet has at most one predecessor. A fork can be the predecessor
-+    // of two pieces. Cutting its outgoing edges lets a swap move just the tail.
-+    vector<int> predecessors(int cut = -1) const {
-+        vector<int> prev(count(), -1);
+-    int count() const { return int(plan.pieces.size()); }
++    // Cutting the edited piece's outgoing edges lets a swap move just the tail.
++    vector<vector<int>> predecessors(int cut = -1) const {
++        vector<vector<int>> prev(count());
 +        for (int i = 0; i < count(); ++i) {
-+            if (i == cut) continue;
-+            for (int side = 0; side < plan.pieces[i].part(lib).outlets(); ++side) {
-+                int j = nextPiece(plan, lib, i, side);
-+                if (j >= 0) prev[j] = i;
++            const auto &to = plan.pieces[i];
++            for (int socket = 0; socket < to.part(lib).inlets(); ++socket) {
++                int j = feeder(to, socket);
++                prev[i].push_back(j == cut ? -1 : j);
 +            }
 +        }
 +        return prev;
@@ -551,8 +803,11 @@
          }
          return -1;
      }
-@@ -206,17 +252,20 @@
-         if (i < 0) i = tail(start());
+     int outlet() const {
+         int i = tail(selected);
+-        if (i < 0) i = tail(start());
++        for (int j = 0; i < 0 && j < count(); ++j)
++            if (plan.pieces[j].part(lib).kind == Kind::Start) i = tail(j);
          if (i < 0)
              for (int j = count() - 1; j >= 0; --j)
 -                if (!finish(lib[plan.pieces[j].type]) && nextPiece(plan, lib, j) < 0) return j;
@@ -561,10 +816,27 @@
      }
      Piece append(int type) const {
          Piece p{type, {-plan.width / 2.f + 2.f, 6.25f, -plan.depth / 2.f + 2.f}, 0};
-+        // A new gate needs room for a fork and a full-width bell on either arm.
-+        if (plan.pieces.empty() && lib[type].kind == Kind::Start) p.p.z += 1;
++        const Type &t = lib[type];
++        if (t.kind == Kind::Start) {
++            // Match the two input lanes first, then fill the gaps on short bases.
++            int first = start();
++            if (first < 0) p.p.z += 1;
++            else {
++                const Piece &gate = plan.pieces[first];
++                p.dir = gate.dir;
++                for (float offset : {3.f, 1.5f})
++                    for (float z = offset; z < max(plan.width, plan.depth); z += 3)
++                        for (int sign : {1, -1}) {
++                            p.p = gate.world({0, 0, sign * z});
++                            if (issue(p, plan, lib).empty()) return p;
++                        }
++                p.p = gate.p;
++            }
++            return p;
++        }
          int i = outlet();
-         if (lib[type].kind != Kind::Start && i >= 0) {
+-        if (lib[type].kind != Kind::Start && i >= 0) {
++        if (i >= 0) {
              const Piece &q = plan.pieces[i];
              auto &u = q.part(lib);
 -            p.p = q.exit(u);
@@ -572,22 +844,54 @@
 +            int side = freeSide(i);
 +            p.p = q.exit(u, side);
 +            p.dir = q.heading(u, side);
++            if (t.inlets() > 1) {
++                // The selected lane may already line up with the second input.
++                Piece other = p;
++                other.p -= rotate(t.guide(1).front(), p.dir);
++                if ((feeder(other, 0) >= 0 || !issue(p, plan, lib).empty()) &&
++                    issue(other, plan, lib).empty()) return other;
++            }
          }
          return p;
      }
-@@ -278,6 +327,11 @@
+@@ -243,6 +342,7 @@
+         if (index < 0) {
+             select(count());
+             plan.pieces.push_back(p);
++            plan.marbles = max(plan.marbles, startCount(plan, lib));
+         } else {
+             select(index);
+             plan.pieces[index] = p;
+@@ -256,6 +356,11 @@
+         Piece &piece = candidate.pieces[selected];
+         if (lib[piece.type].kind == Kind::Start || lib[type].kind == Kind::Start)
+             return "Move the start gate separately";
++        const Type &old = piece.part(lib);
++        if (old.inlets() > lib[type].inlets() && feeder(plan.pieces[selected], 1) >= 0) {
++            if (feeder(plan.pieces[selected], 0) >= 0) return "Disconnect one input before swapping";
++            piece.p = piece.inlet(old, 1);
++        }
+         piece.type = type;
+         piece.shape.reset();
+         return reconnect(std::move(candidate));
+@@ -277,18 +382,25 @@
+         // A height edit moves the inlet and all its connections. A shape
          // change anchors the inlet and moves the tail from the new outlet.
          bool lifting = edit.p.y != plan.pieces[selected].p.y;
-         int first = lifting ? selected : nextPiece(plan, lib, selected);
+-        int first = lifting ? selected : nextPiece(plan, lib, selected);
++        int inlet = 0;
++        int first = lifting ? selected : nextPiece(plan, lib, selected, 0, &inlet);
 +        if (!lifting && plan.pieces[selected].part(lib).outlets() > type.outlets()) {
-+            int right = nextPiece(plan, lib, selected, 1);
++            int right = nextPiece(plan, lib, selected, 1, &inlet);
 +            if (right >= 0 && first >= 0) return "Disconnect one arm before replacing this branch";
 +            if (right >= 0) first = right;
 +        }
          if (first >= 0) {
              if (!lifting && finish(type)) return "Place a finish at the end of the run";
              const Piece &pivot = plan.pieces[first];
-@@ -286,9 +340,7 @@
+-            V target = lifting ? edit.p : edit.exit(type);
+             int turn = lifting ? 0 : (edit.heading(type) - pivot.dir + 4) % 4;
++            V target = lifting ? edit.p : edit.exit(type) - rotate(pivot.inlet(pivot.part(lib), inlet) - pivot.p, turn);
 
              // Every socket and group is rigid, including a group's detached
              // members and the runs connected to them in either direction.
@@ -595,26 +899,31 @@
 -            for (int i = 0; i < count(); ++i)
 -                next[i] = !lifting && i == selected ? -1 : nextPiece(plan, lib, i);
 +            auto prev = predecessors(lifting ? -1 : selected);
++            auto feeds = [&](int i, int j) {
++                return std::find(prev[j].begin(), prev[j].end(), i) != prev[j].end();
++            };
              vector<bool> seen(count());
              vector<int> pending{first};
              seen[first] = true;
-@@ -305,7 +357,7 @@
+@@ -305,7 +417,7 @@
                  candidate.pieces[i].dir = (p.dir + turn) % 4;
                  for (int j = 0; j < count(); ++j) {
                      if (seen[j]) continue;
 -                    if (next[i] != j && next[j] != i && !sameUnit(i, j)) continue;
-+                    if (prev[i] != j && prev[j] != i && !sameUnit(i, j)) continue;
++                    if (!feeds(i, j) && !feeds(j, i) && !sameUnit(i, j)) continue;
                      seen[j] = true;
                      pending.push_back(j);
                  }
-@@ -336,9 +388,7 @@
+@@ -336,9 +448,9 @@
              select(-1);
              return;
          }
 -        int prev = -1;
 -        for (int i = 0; i < count(); ++i)
 -            if (nextPiece(plan, lib, i) == selected) prev = i;
-+        int prev = predecessors()[selected];
++        int prev = feeder(plan.pieces[selected], 0);
++        if (prev < 0 && plan.pieces[selected].part(lib).inlets() > 1)
++            prev = feeder(plan.pieces[selected], 1);
          plan.pieces.erase(plan.pieces.begin() + selected);
          selected = prev > selected ? prev - 1 : prev;
      }
@@ -625,51 +934,71 @@
  using namespace StageKit;
 
 -enum class Kind { Start, Track, Loop, Boost, Wheel, Lift, Bell, Dominoes, Custom };
-+enum class Kind { Start, Track, Loop, Boost, Wheel, Lift, Bell, Dominoes, Branch, Synapse, Custom };
++enum class Kind { Start, Track, Loop, Boost, Wheel, Lift, Bell, Dominoes, Branch, Synapse, Accumulator, Custom };
 
  struct Type {
      string id, name;
-@@ -19,6 +19,10 @@
+@@ -19,6 +19,12 @@
      V low{}, high{}; // Actual local mesh bounds for imported parts.
      int arc = 0;     // Signed quarter turns, including full turns on spirals.
      float bend = 0, strength = 9;
 +    float leftChance = .5f, threshold = 25;
 +    vector<V> rightPath{};
++    int inlets() const { return kind == Kind::Accumulator ? 2 : 1; }
++    int guides() const { return rightPath.empty() ? 1 : 2; }
 +    int outlets() const { return kind == Kind::Branch ? 2 : 1; }
 +    const vector<V> &guide(int side = 0) const { return side ? rightPath : path; }
  };
  using Library = vector<Type>;
  inline bool finish(const Type &t) {
-@@ -50,8 +54,8 @@
+@@ -50,8 +56,9 @@
      int group = 0;
      const Type &part(const Library &lib) const { return shape ? *shape : lib[type]; }
      V world(V local) const { return p + rotate(local, dir); }
 -    V exit(const Type &t) const { return world(t.path.back()); }
 -    int heading(const Type &t) const { return (dir + t.turn) & 3; }
++    V inlet(const Type &t, int side = 0) const { return world(t.guide(side).front()); }
 +    V exit(const Type &t, int side = 0) const { return world(t.guide(side).back()); }
 +    int heading(const Type &t, int = 0) const { return (dir + t.turn) & 3; }
  };
  struct Plan {
      int width = 24, depth = 16;
-@@ -62,7 +66,11 @@
+@@ -62,7 +69,14 @@
  };
  struct Motion {
      float gate = 0, lift = 0, trigger = -1;
 -};
 +    bool right = false, fired = false;
 +    float impact = 0;
++    // Total includes the latest hit. Charge is what remains after firing.
++    float charge = 0, total = 0;
++    int hits = 0, fires = 0;
 +};
 +// A synapse measures mean stopping force (N) from the incoming momentum.
 +constexpr float marbleMass = 1.f, contactTime = .10f, synapseDelay = .16f;
  constexpr int tileCount = 7;
  constexpr float tileDelay = .12f, firstHit = .10f, bellHit = .14f, chainHit = 1.10f;
  constexpr V simpleBell(3.38f, .26f), chainBell(7.99f, .26f);
-@@ -79,14 +87,14 @@
+@@ -79,15 +93,33 @@
      return 2 + (t.bend - workshopLoopRadius);
  }
 
 -inline int nextPiece(const Plan &plan, const Library &lib, int index) {
-+inline int nextPiece(const Plan &plan, const Library &lib, int index, int side = 0) {
++inline int startCount(const Plan &plan, const Library &lib) {
++    return int(std::count_if(plan.pieces.begin(), plan.pieces.end(),
++                             [&](const Piece &p) { return p.part(lib).kind == Kind::Start; }));
++}
++// Release order follows the project order, including after a save and reload.
++inline int startIndex(const Plan &plan, const Library &lib, int release = 0) {
++    int gates = startCount(plan, lib);
++    if (!gates) return -1;
++    int slot = release % gates;
++    for (int i = 0; i < int(plan.pieces.size()); ++i)
++        if (plan.pieces[i].part(lib).kind == Kind::Start && slot-- == 0) return i;
++    return -1;
++}
++
++inline int nextPiece(const Plan &plan, const Library &lib, int index, int side = 0, int *inlet = nullptr) {
      auto &p = plan.pieces[index];
      auto &t = p.part(lib);
 -    if (!finish(t)) {
@@ -678,21 +1007,27 @@
              auto &other = plan.pieces[i];
 -            if (i != index && other.part(lib).kind != Kind::Start && other.dir == p.heading(t) &&
 -                len(other.p - p.exit(t)) < .01f)
-+            if (i != index && other.part(lib).kind != Kind::Start && other.dir == p.heading(t, side) &&
-+                len(other.p - p.exit(t, side)) < .01f)
++            const Type &target = other.part(lib);
++            if (i == index || target.kind == Kind::Start || other.dir != p.heading(t, side)) continue;
++            for (int socket = 0; socket < target.inlets(); ++socket) {
++                if (len(other.inlet(target, socket) - p.exit(t, side)) >= .01f) continue;
++                if (inlet) *inlet = socket;
                  return i;
++            }
          }
      }
-@@ -160,6 +168,8 @@
+     return -1;
+@@ -160,6 +192,9 @@
      float value, low, high, step;
  };
  inline vector<Param> parameters(const Type &t) {
 +    if (t.kind == Kind::Branch) return {{"leftChance", "Left", t.leftChance, 0, 1, .01f}};
-+    if (t.kind == Kind::Synapse) return {{"threshold", "Threshold", t.threshold, 0, 120, 1}};
++    if (t.kind == Kind::Synapse || t.kind == Kind::Accumulator)
++        return {{"threshold", "Threshold", t.threshold, 0, 120, 1}};
      if (t.kind == Kind::Custom) return {};
      V end = t.path.back();
      if (t.kind == Kind::Lift) return {{"travel", "Travel", end.y, .5, 20, .5}};
-@@ -181,6 +191,9 @@
+@@ -181,6 +216,9 @@
  // steepness at placement time, so a saved record may list settings in any order.
  inline string configure(Piece &p, const Library &lib, const string &key, float value) {
      const Type &current = p.part(lib);
@@ -702,7 +1037,7 @@
      for (const Param &param : parameters(current)) {
          if (param.key != key) continue;
          float step = roundf((value - param.low) / param.step);
-@@ -197,9 +210,12 @@
+@@ -197,9 +235,12 @@
          if (key == "travel" || key == "rise") end.y = exact;
          if (key == "radius") t.bend = exact;
          if (key == "strength") t.strength = exact;
@@ -716,7 +1051,7 @@
              len(t.path.back() - base.path.back()) == 0)
              p.shape.reset();
          else
-@@ -252,6 +268,14 @@
+@@ -252,6 +293,27 @@
      buildPath(create("lift", "Lift", Kind::Lift), 2, 3);
      line("bell", "Bell", Kind::Bell, 1);
      line("dominoes", "Domino finish", Kind::Dominoes, 1);
@@ -728,6 +1063,19 @@
 +    }
 +    // The inner two positions are separate sockets, never a running rail.
 +    create("synapse", "Synapse", Kind::Synapse).path = {{}, {.75f}, {2.25f}, {3}};
++    // The two lanes match a weighted branch’s outlet spacing. Each ends at
++    // the same receptor, followed by a gap to the emitter and one exit.
++    auto &sum = create("accumulator", "Accumulator", Kind::Accumulator);
++    sum.threshold = 50;
++    for (int i = 0; i <= 56; ++i) {
++        float x = i / 16.f, z = 1.5f * smooth(.5f, 3.5f, x);
++        sum.path.push_back({x, 0, z});
++        sum.rightPath.push_back({x, 0, 3 - z});
++    }
++    for (auto *lane : {&sum.path, &sum.rightPath}) {
++        lane->push_back({5, 0, 1.5});
++        lane->push_back({6, 0, 1.5});
++    }
      return lib;
  }
  } // namespace Bellworks::Workshop
@@ -748,28 +1096,73 @@
  // A run refers to the current layout by piece index. Reset after editing the
  // layout. No part of the trajectory depends on the order the rails were placed.
  struct Play {
-@@ -11,6 +19,9 @@
+@@ -11,29 +19,30 @@
      int active = -1;
      string status;
      V focus;
+-
+-    void reset(const Plan &plan, const Library &lib) {
 +    bool hidden = false;
 +    int generation = 0;
 +    float impact = 0;
-
-     void reset(const Plan &plan, const Library &lib) {
++
++    void reset(const Plan &plan, const Library &lib, int release = 0) {
          *this = {};
-@@ -25,8 +36,9 @@
-             break;
-         }
-     }
+         motion.resize(plan.pieces.size());
+-        status = "Add a start gate";
+-        for (int i = 0; i < int(plan.pieces.size()); ++i) {
+-            const Piece &p = plan.pieces[i];
+-            if (p.part(lib).kind != Kind::Start) continue;
+-            active = i;
+-            run.marble = focus = p.p + V(0, 1.25);
+-            status = "Ready";
+-            break;
+-        }
+-    }
 -    void drop(const Plan &plan, const Library &lib, Foley &sound, int checkpoint = -1) {
-+    void drop(const Plan &plan, const Library &lib, Foley &sound, int checkpoint = -1, unsigned seed = 1) {
-         reset(plan, lib);
+-        reset(plan, lib);
+-        if (checkpoint >= 0 && checkpoint < int(plan.pieces.size()) && checkpoint != active) {
++        active = startIndex(plan, lib, release);
++        status = active < 0 ? "Add a start gate" : "Ready";
++        if (active >= 0) run.marble = focus = plan.pieces[active].p + V(0, 1.25);
++    }
++    void drop(const Plan &plan, const Library &lib, Foley &sound, int checkpoint = -1,
++              unsigned seed = 1, int release = 0) {
++        reset(plan, lib, release);
 +        routes = seed;
-         if (checkpoint >= 0 && checkpoint < int(plan.pieces.size()) && checkpoint != active) {
++        bool pinned = checkpoint >= 0 && checkpoint < int(plan.pieces.size());
++        if (pinned && plan.pieces[checkpoint].part(lib).kind != Kind::Start) {
              sound.play(Release);
              enter(plan, lib, checkpoint, 3);
-@@ -100,6 +112,7 @@
+             focus = run.marble;
+         } else if (active >= 0) {
++            if (pinned) active = checkpoint;
+             run.drop(sound);
+-            run.marble = focus;
++            run.marble = focus = plan.pieces[active].p + V(0, 1.25);
+             status = "Release";
+         }
+     }
+@@ -42,7 +51,8 @@
+         if (run.phase == Phase::Jump) return len(velocity);
+         return run.speed;
+     }
+-    void step(float dt, const Plan &plan, const Library &lib, Foley &sound) {
++    void step(float dt, const Plan &plan, const Library &lib, Foley &sound,
++              vector<Motion> *shared = nullptr) {
+         if (!run.running()) return;
+         run.time += dt;
+         run.clock += dt;
+@@ -66,7 +76,7 @@
+             break;
+         }
+         case Phase::Loop:
+-            ride(dt, plan, lib, sound);
++            ride(dt, plan, lib, sound, shared);
+             break;
+         case Phase::Jump:
+             flight(dt, plan, lib, sound);
+@@ -100,21 +110,31 @@
      }
 
    private:
@@ -777,15 +1170,21 @@
      size_t segment = 0;
      float along = 0;
      V velocity, axle;
-@@ -110,11 +123,19 @@
+     bool lostLoop = false;
+
+-    void enter(const Plan &plan, const Library &lib, int i, float speed) {
++    void enter(const Plan &plan, const Library &lib, int i, float speed, int inlet = 0) {
+         const Piece &p = plan.pieces[i];
          active = i;
          segment = 0;
          along = 0;
 -        if (p.part(lib).kind != Kind::Start) motion[i] = {};
 +        const Type &type = p.part(lib);
-+        if (type.kind != Kind::Start) motion[i] = {};
++        if (type.kind != Kind::Start && type.kind != Kind::Accumulator) motion[i] = {};
++        motion[i].right = inlet == 1;
          run.enter(Phase::Loop);
-         run.marble = p.p;
+-        run.marble = p.p;
++        run.marble = p.inlet(type, inlet);
          run.speed = speed;
 -        status = p.part(lib).name;
 +        status = type.name;
@@ -799,7 +1198,14 @@
      }
      void stop(const char *reason) {
          run.enter(Phase::Done);
-@@ -134,7 +155,25 @@
+@@ -128,13 +148,31 @@
+         status = missedLoop ? "Loop needs boost" : "Airborne";
+     }
+
+-    void ride(float dt, const Plan &plan, const Library &lib, Foley &sound) {
++    void ride(float dt, const Plan &plan, const Library &lib, Foley &sound, vector<Motion> *shared) {
+         // Integrate each straight span analytically. Carry unused time through
+         // the next span, even when one tick crosses several mesh samples.
          while (dt > 0) {
              const Piece &p = plan.pieces[active];
              const Type &type = p.part(lib);
@@ -826,12 +1232,13 @@
              float span = len(delta);
              V local = norm(delta), d = rotate(local, p.dir);
              if (type.kind == Kind::Loop) {
-@@ -154,7 +193,7 @@
+@@ -154,7 +192,8 @@
              // Solid sphere with rolling resistance. Side guides on the bends
              // scrub some of the speed of a fast approach.
              float accel = -rollingG * d.y - .12f;
 -            if (type.kind == Kind::Track && (type.turn || fabsf(local.z) > .05f))
-+            if ((type.kind == Kind::Track || type.kind == Kind::Branch) && (type.turn || fabsf(local.z) > .05f))
++            if ((type.kind == Kind::Track || type.kind == Kind::Branch || type.kind == Kind::Accumulator) &&
++                (type.turn || fabsf(local.z) > .05f))
                  accel -= 2.f * max(0.f, run.speed - 4.2f);
              float slice = accel < 0 ? min(dt, -run.speed / accel) : dt;
              float ds = (run.speed + .5f * accel * slice) * slice;
@@ -843,21 +1250,32 @@
              if (m.trigger < 0 && (type.kind == Kind::Boost || type.kind == Kind::Wheel) &&
                  run.s >= type.path.back().x * .5f) {
                  m.trigger = 0;
-@@ -186,19 +224,32 @@
+@@ -186,21 +224,46 @@
              if (!atEnd) return;
              along = 0;
              ++segment;
-+            if (type.kind == Kind::Synapse && segment == 1) {
++            bool accumulate = type.kind == Kind::Accumulator;
++            if ((accumulate || type.kind == Kind::Synapse) && segment == path.size() - 3) {
 +                // Average stopping force in newtons for a 1 kg sphere over
 +                // 100 ms. No physical guide connects receptor and emitter.
-+                impact = m.impact = marbleMass * run.speed / contactTime;
-+                m.trigger = dt; // remainder of this tick since contact
-+                m.fired = impact > type.threshold;
++                if (accumulate && shared && shared->empty()) shared->resize(motion.size());
++                Motion &hit = accumulate && shared ? (*shared)[active] : m;
++                hit.right = m.right;
++                impact = hit.impact = marbleMass * run.speed / contactTime;
++                hit.trigger = dt; // remainder of this tick since contact
++                hit.total = hit.charge + impact;
++                hit.fired = hit.total > type.threshold;
++                hit.charge = accumulate && !hit.fired ? hit.total : 0;
++                ++hit.hits;
++                if (hit.fired) ++hit.fires;
++                // Another arrival can change the shared receptor immediately.
++                // Keep this pulse's own direction and emission timer intact.
++                m = hit;
 +                hidden = true;
 +                run.speed = 0;
 +                sound.play(Land);
-+                if (!m.fired) return stop("Synapse absorbed");
-+                status = "Synapse fired";
++                if (!m.fired) return stop(accumulate ? "Charge stored" : "Synapse absorbed");
++                status = accumulate ? "Accumulator fired" : "Synapse fired";
 +                continue;
 +            }
              if (type.kind == Kind::Lift && segment == 1) {
@@ -874,26 +1292,65 @@
                  return run.enter(Phase::Chain);
              }
 -            int next = nextPiece(plan, lib, active);
-+            int next = nextPiece(plan, lib, active, m.right);
++            int inlet = 0;
++            int next = nextPiece(plan, lib, active, type.kind == Kind::Branch && m.right, &inlet);
              if (next < 0) return leave(d, false);
-             enter(plan, lib, next, run.speed);
+-            enter(plan, lib, next, run.speed);
++            enter(plan, lib, next, run.speed, inlet);
          }
-@@ -220,11 +271,14 @@
+     }
+
+@@ -215,26 +278,32 @@
+         for (int i = 0; i < int(plan.pieces.size()); ++i) {
+             const Piece &p = plan.pieces[i];
+             const Type &t = p.part(lib);
+-            if (i == active || t.kind == Kind::Start || len(run.marble - p.p) > 1.2f ||
+-                dot(horizontal, rotate({1}, p.dir)) < .85f)
++            if (i == active || t.kind == Kind::Start || dot(horizontal, rotate({1}, p.dir)) < .85f)
                  continue;
-             float s = 0;
-             for (size_t k = 0; k + 1 < t.path.size() && s < 1; ++k) {
-+                // A synapse can only catch on its inlet, never in the gap.
-+                if (t.kind == Kind::Synapse && k > 0) break;
-                 V a = p.world(t.path[k]), ab = p.world(t.path[k + 1]) - a;
-                 V d = norm(ab), side = norm(cross(d, {0, 1, 0})), up = cross(side, d);
-                 V offset = run.marble - a;
-                 float u = dot(offset, d);
+-            float s = 0;
+-            for (size_t k = 0; k + 1 < t.path.size() && s < 1; ++k) {
+-                V a = p.world(t.path[k]), ab = p.world(t.path[k + 1]) - a;
+-                V d = norm(ab), side = norm(cross(d, {0, 1, 0})), up = cross(side, d);
+-                V offset = run.marble - a;
+-                float u = dot(offset, d);
 -                if (u >= 0 && u < len(ab) && s + u < 1 && dot(offset, up) <= 0 &&
-+                bool inSpan = t.kind == Kind::Synapse ? u <= len(ab) : u < len(ab);
-+                if (u >= 0 && inSpan && s + u < 1 && dot(offset, up) <= 0 &&
-                     dot(prev - a, up) >= 0 && fabsf(dot(offset, side)) < .16f && dot(velocity, d) > 0) {
-                     enter(plan, lib, i, dot(velocity, d));
-                     segment = k;
+-                    dot(prev - a, up) >= 0 && fabsf(dot(offset, side)) < .16f && dot(velocity, d) > 0) {
+-                    enter(plan, lib, i, dot(velocity, d));
+-                    segment = k;
+-                    run.s = s + u;
+-                    along = u;
+-                    run.marble = a + d * u;
+-                    sound.play(Land);
+-                    return;
++            for (int inlet = 0; inlet < t.inlets(); ++inlet) {
++                if (len(run.marble - p.inlet(t, inlet)) > 1.2f) continue;
++                const auto &path = t.guide(inlet);
++                float s = 0;
++                for (size_t k = 0; k + 1 < path.size() && s < 1; ++k) {
++                    // A synapse can only catch on its inlet, never in the gap.
++                    if (t.kind == Kind::Synapse && k > 0) break;
++                    V a = p.world(path[k]), ab = p.world(path[k + 1]) - a;
++                    V d = norm(ab), side = norm(cross(d, {0, 1, 0})), up = cross(side, d);
++                    V offset = run.marble - a;
++                    float u = dot(offset, d);
++                    bool inSpan = t.kind == Kind::Synapse ? u <= len(ab) : u < len(ab);
++                    if (u >= 0 && inSpan && s + u < 1 && dot(offset, up) <= 0 &&
++                        dot(prev - a, up) >= 0 && fabsf(dot(offset, side)) < .16f && dot(velocity, d) > 0) {
++                        enter(plan, lib, i, dot(velocity, d), inlet);
++                        segment = k;
++                        run.s = s + u;
++                        along = u;
++                        run.marble = a + d * u;
++                        sound.play(Land);
++                        return;
++                    }
++                    s += len(ab);
+                 }
+-                s += len(ab);
+             }
+         }
+         bool onBoard = fabsf(run.marble.x) < plan.width * .5f && fabsf(run.marble.z) < plan.depth * .5f;
 --- a/workshop/Playback.h
 +++ b/workshop/Playback.h
 @@ -1,6 +1,7 @@
@@ -904,15 +1361,25 @@
  #include <deque>
 
  namespace Bellworks::Workshop {
-@@ -20,6 +21,7 @@
+@@ -19,7 +20,9 @@
+ struct Fleet {
      Play play;
      vector<Play> following;
++    vector<Motion> accumulators; // Empty until the first hit. Copied with each seek checkpoint.
      int tickIndex = 0, tracked = 0;
 +    unsigned releaseSeed = 1; // Included in snapshots for marbles still to drop.
      int released() const { return int(following.size()) + 1; }
      const Play &marble(int i) const { return i ? following[i - 1] : play; }
      const Play &current() const { return marble(tracked); }
-@@ -52,6 +54,11 @@
+@@ -28,6 +31,7 @@
+     // A later marble takes over a mechanism when it reaches it. In particular
+     // an unopened gate or an untouched bell must not hide an earlier strike.
+     Motion mechanism(int i) const {
++        if (!accumulators.empty() && accumulators[i].hits) return accumulators[i];
+         Motion result = play.motion[i];
+         for (const Play &p : following) {
+             const auto &m = p.motion[i];
+@@ -52,6 +56,11 @@
      std::deque<Fleet> snapshots;
      std::deque<float> speeds;
      int from = -1, spacing = 0;
@@ -924,7 +1391,7 @@
      int firstFrame() const { return snapshots.empty() ? 0 : snapshots.front().tickIndex; }
      int lastFrame() const { return firstFrame() + max(0, int(speeds.size()) - 1); }
      void resetRun(const Plan &plan, const Library &lib, Foley &audio, bool drop) {
-@@ -63,7 +70,8 @@
+@@ -63,17 +72,23 @@
              return;
          }
          spacing = int(max(plan.interval, releaseMinimum(plan, lib)) * hz);
@@ -934,12 +1401,22 @@
          snapshots.push_back(*this);
          speeds.push_back(play.speed());
      }
-@@ -73,7 +81,7 @@
-         play.step(1.f / hz, plan, lib, audio);
-         for (Play &p : following) p.step(1.f / hz, plan, lib, audio);
-         if (released() < plan.marbles && tickIndex == released() * spacing)
+     void advanceRun(const Plan &plan, const Library &lib, Foley &audio) {
+         if (!current().run.running() && released() >= plan.marbles) return;
+         ++tickIndex;
+-        play.step(1.f / hz, plan, lib, audio);
+-        for (Play &p : following) p.step(1.f / hz, plan, lib, audio);
+-        if (released() < plan.marbles && tickIndex == released() * spacing)
 -            following.emplace_back().drop(plan, lib, audio, from);
-+            following.emplace_back().drop(plan, lib, audio, from, routeDraw(releaseSeed));
++        constexpr float dt = 1.f / hz;
++        for (Motion &m : accumulators)
++            if (m.trigger >= 0) m.trigger += dt;
++        // Hits in one tick resolve in release order, including a reset on firing.
++        play.step(dt, plan, lib, audio, &accumulators);
++        for (Play &p : following) p.step(dt, plan, lib, audio, &accumulators);
++        int release = released();
++        if (release < plan.marbles && tickIndex == release * spacing)
++            following.emplace_back().drop(plan, lib, audio, from, routeDraw(releaseSeed), release);
          while (!current().run.running() && tracked + 1 < released()) ++tracked;
          if (tickIndex <= lastFrame()) return;
          speeds.push_back(current().speed());
@@ -974,9 +1451,30 @@
                      Model::hoop({}, .34, .041, Display::mint);
                      cone({-.13}, {.18}, .131, 0, Display::mint);
                      pop();
-@@ -110,10 +114,11 @@
-                 Model::marble(run);
-         } else {
+@@ -104,16 +108,27 @@
+             Model::hoop(f.arc.back(), .38f, .047f, tint);
+             ball(f.arc.back(), .145f, tint);
+         }
+-        if (edit) {
+-            if (layout.start() >= 0 && !(place.moved && (place.source == layout.start() ||
+-                                                         place.section.contains(layout.start()))))
+-                Model::marble(run);
+-        } else {
++        // Preview the first release at each gate, including those still queued.
++        if (edit || from < 0) {
++            int gate = 0;
++            for (int i = 0; i < layout.count(); ++i) {
++                const Piece &p = layout.plan.pieces[i];
++                if (p.part(layout.lib).kind != Kind::Start) continue;
++                int index = gate++;
++                if (!edit && index < released()) continue;
++                if (place.moved && (place.source == i || place.section.contains(i))) continue;
++                Run ready;
++                ready.marble = p.p + V(0, 1.25);
++                Model::marble(ready, colors[index % 8]);
++            }
++        }
++        if (!edit) {
              for (int i = 0; i < released(); ++i) {
 +                if (marble(i).hidden) continue;
                  const auto &r = marble(i).run;
@@ -987,7 +1485,7 @@
              }
          }
      }
-@@ -136,7 +141,7 @@
+@@ -136,7 +151,7 @@
          constexpr unsigned mint = 0x70e6cc;
          auto weight = NSFontWeightSemibold;
          capsule(CGRectMake(447, 715, 659, 76), 21, color(0x101928, .96), color(white, .18));
@@ -996,7 +1494,16 @@
          text([NSString stringWithFormat:@"Ball %d / %d", tracked + 1, layout.plan.marbles], 635, 737, 16,
               white, weight, 0, true);
          text([NSString stringWithFormat:@"%.2f u/s", p.speed()], 829, 737, 18, mint, weight, .5, true);
-@@ -257,7 +262,7 @@
+@@ -202,7 +217,7 @@
+                 text(@(p.marbles).stringValue, 1446, 169, 20, white, strong);
+                 text([NSString stringWithFormat:@"%g s", max(minimum, p.interval)], 1446, 221, 20,
+                      turquoise, strong);
+-                text(minimum > 1
++                text(startCount(p, layout.lib) > 1 ? @"Gates take turns in placement order" : minimum > 1
+                          ? [NSString stringWithFormat:@"Mechanism reset needs at least %g s", minimum]
+                          : @"Choose up to 8 marbles, then click Test run",
+                      1368, 266, 16, pale, NSFontWeightMedium);
+@@ -257,7 +272,7 @@
                  };
                  value(@"Height", p.p.y, white);
                  for (const auto &param : panel.params)
@@ -1005,3 +1512,22 @@
              } else {
                  NSString *tip =
                      layout.count() == 0 ? @"Start with a gate, then click parts to extend the track."
+@@ -305,7 +320,8 @@
+                 lineText(@(t.name.c_str()), b.x + 3, b.y + 81, b.w - 6, 16, hot ? turquoise : white);
+                 if (hot && !place.active) {
+                     V end = t.path.back();
+-                    hint = t.kind == Kind::Start  ? @"Drop gate · one per table"
++                    hint = t.kind == Kind::Start  ? @"Start gates take turns in placement order"
++                           : t.kind == Kind::Accumulator ? @"Two inlets · store hits until their sum fires"
+                            : t.kind == Kind::Loop ? @"Loop · add a booster before it"
+                            : finish(t)
+                                ? @"Finish · ends the run"
+@@ -407,7 +423,7 @@
+                 float minimum = releaseMinimum(p, layout.lib);
+                 icon = b.value < 0 ? @"minus" : @"plus";
+                 if (b.tool == Tool::Count)
+-                    disabled = b.value < 0 ? p.marbles <= 1 : p.marbles >= 8;
++                    disabled = b.value < 0 ? p.marbles <= max(1, startCount(p, layout.lib)) : p.marbles >= 8;
+                 else
+                     disabled = b.value < 0 ? p.interval <= minimum : p.interval >= 15;
+                 break;
